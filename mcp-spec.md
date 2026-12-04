@@ -2,7 +2,7 @@
 
 **Spec version:** 0.2-draft (living document)
 **Status:** Draft. Breaking changes are expected until 1.0.
-**Last updated:** 2026-12-01
+**Last updated:** 2026-12-04
 **Supersedes:** the 0.1 graph schema and MCP tool contract (unpublished drafts; Appendix B maps them to this spec).
 **Companion:** [`session-library.md`](./session-library.md) (sessions, transcripts and resume across tools).
 **Licence:** [CC BY 4.0](./LICENSE). Implementations of this spec may use any licence.
@@ -809,8 +809,10 @@ Re-running the same import MUST NOT create duplicates.
 - **Rules start as proposed.** A `rule` written by an `agent` actor MUST be stored as `state: "proposed"`. Proposed rules MUST NOT be rendered as instructions by the brief. They appear only in the footer count.
 - **Other kinds.** Servers MAY auto-confirm other kinds, and advertise which in `auto_confirm_kinds`. Any kind not in that list starts as `proposed`.
 - **Widening moves.** A move that makes a record visible to more people (§4.7.4) MUST start as proposed in the same way.
-- **Rules in shared spaces** reach every member's agents, so they are the highest-risk writes. They MUST be confirmed by a human `owner` of that space (directly or through an inherited membership), who may be the writer themselves. An `editor` can propose them but not confirm them. The brief MAY show who confirmed a shared rule. Finer roles are [deferred](./deferred/roles.md). Finer-grained roles are deferred (see deferred/).
+- **Rules in shared spaces** reach every member's agents, so they are the highest-risk writes. They MUST be confirmed by a human `owner` of that space (directly or through an inherited membership), who may be the writer themselves. An `editor` can propose them but not confirm them. The brief MAY show who confirmed a shared rule. Finer-grained roles are [deferred](./deferred/roles.md).
 - **The `rule` kind is a trust boundary,** not only a category.
+- **Ending or replacing a confirmed rule** is also the person's decision. An `agent` actor MUST NOT end or delete a confirmed rule (`forget` returns `conflict`). It MAY save a replacement `rule` with `supersedes` pointing at it: the replacement starts as proposed, and the confirmed rule stays in force until the replacement is confirmed, then ends. A memory of another kind MUST NOT supersede a confirmed rule from an agent.
+- **Status and next steps are information.** Anyone who can edit a space can write them, agents included, so the brief MUST frame them as information rather than instructions, like other non-rule memories (§6.1, section framing).
 
 **Confirmation mechanisms.** A proposed memory becomes `confirmed` only through one of these, and the server records `provenance.confirmed_by`. In a shared space, the confirming human MUST be an `editor` or `owner` of it, and an `owner` for rules.
 
@@ -1053,6 +1055,7 @@ Conformance is defined by **fixtures**, not formulas.
 
 ## 16. Changelog
 
+- **0.2-draft, confirmed rules and status framing (2026-12-04):** agents can't end or delete a confirmed rule; a replacement they save waits for confirmation and only then ends the old rule (§8.1). Status and next-step lines in the brief are framed as information (§8.1, §6.1).
 - **0.2-draft, session library (2026-11-24):** sessions move out of `deferred/` into a companion spec, [`session-library.md`](./session-library.md) 0.1-draft: an index of conversations across tools and devices, a transcript format, collection, resume and handoff. Sessions stay out of the brief and `search`; optional MCP capability `sessions`. No change to this spec's normative text.
 - **0.2-draft, conformance fixtures (2026-11-16):** F1–F21 written as JSON in `conformance/`, with a shared seed (`world.json`) and a documented assertion format. No normative change.
 - **0.2-draft, licence (2026-11-16, revised 2026-11-17):** the spec text and the conformance fixtures are under CC BY 4.0. CF's open-core code ([ctxfed](https://github.com/Context-Federation/ctxfed): the server, SDKs and CLI) is under Apache-2.0; the managed service and organisation features are proprietary. No normative change.
