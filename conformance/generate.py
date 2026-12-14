@@ -411,9 +411,353 @@ fixtures.append(F("F21", "Widening move", ["4.7.4", "8.1"], [
      "expect": [A(f"{SC}.results[record.id=$pref_prs].space", equals="~")]},
 ], connections={"sarah": SARAH_ALL, "rob": conn("rob", ["~", "novapay"])}))
 
+
+# ---------------------------------------------------------------- company brain (2026-12-14)
+# Records added by a fixture's seed_extra get symbolic names in seed_extra.ids, so world.json stays unchanged.
+_x = {}
+def xid(prefix, name):
+    _x[prefix] = _x.get(prefix, 0) + 1
+    i = f"{prefix}_{'0' * 21}X{str(_x[prefix]).rjust(4, '0')}"
+    assert len(i) == len(prefix) + 1 + 26
+    return i
+
+def xmem(id_, kind, text, space_, about=("me_sarah",), detail=None):
+    return {"id": id_, "kind": kind, "text": text, "detail": detail, "key": None,
+            "about": [IDS[a] for a in about], "scope": [], "space": IDS[space_], "state": "confirmed",
+            "valid_from": None, "valid_to": None, "supersedes": None,
+            "usage": {"helpful_count": 0, "last_helpful_at": None}, "provenance": prov(),
+            "created_at": T0, "updated_at": T0, "extensions": {}}
+
+def R(path, **op):  # an assertion on a structuredContent path
+    return A(f"{SC}.{path}" if path else SC, **op)
+
+WORK_ONLY = conn("sarah", ["novapay"], default="novapay")
+ROB = conn("rob", ["~", "novapay"])
+
+fixtures.append(F("F22", "Space focus", ["6.1", "4.7.6"], [
+    {"tool": "get_context_brief", "as": "sarah", "args": {"focus": "novapay/engineering"},
+     "expect": [R("focus_resolution", equals="matched"), R("focus.type", equals="space"),
+                R("focus.id", equals="$novapay_eng"),
+                A(RULE_IDS, contains="$rule_eng"),
+                A(FOCUS_IDS, contains="$decision_pg"),
+                A(FOCUS_IDS, contains="$mobile_status"),
+                A(ALL_IDS, not_contains="$rule_scoped"),
+                A(ALL_IDS, not_contains="$lisbon_status")]},
+    {"tool": "get_context_brief", "as": "sarah", "args": {"focus": "space:novapay"},
+     "expect": [R("focus_resolution", equals="matched"), R("focus.type", equals="space"),
+                R("focus.id", equals="$novapay")]},
+    {"tool": "get_context_brief", "as": "work_only", "args": {"focus": "space:~/relationship"},
+     "expect": [R("focus_resolution", equals="not_found"), A("", text_not_contains="Anniversary")]},
+], connections={"sarah": SARAH_ALL, "work_only": WORK_ONLY},
+   notes="The scoped rule applies only inside its project, so a brief about the whole space leaves it out. Statuses come from sub-spaces too (novapay/mobile)."))
+
+fixtures.append(F("F23", "Bulk widening move", ["5.4.4", "4.7.4", "8.1"], [
+    {"tool": "remember", "as": "sarah",
+     "args": {"bulk": [{"select": {"space": "~", "kinds": ["preference"]}, "move_to": "novapay", "max": 1}]},
+     "expect": [R("skipped[0].code", equals="limit_exceeded"), R("skipped[0].path", equals="/bulk/0")]},
+    {"tool": "remember", "as": "sarah",
+     "args": {"bulk": [{"select": {"ids": ["$pref_prs", "$lisbon_pref"]}, "move_to": "novapay"}], "dry_run": True},
+     "expect": [R("bulk[0].matched", equals=2), R("bulk[0].moved.done", equals=0)]},
+    {"tool": "remember", "as": "sarah",
+     "args": {"bulk": [{"select": {"ids": ["$pref_prs", "$lisbon_pref"]}, "move_to": "novapay"}]},
+     "expect": [R("bulk[0].matched", equals=2), R("bulk[0].moved.proposed", equals=2),
+                R("bulk[0].moved.done", equals=0), R("bulk[0].review_group", matches={"pattern": ".+"})]},
+    {"tool": "search", "as": "rob", "args": {"query": "small PRs test plan"},
+     "expect": [R("results[*].record.id", not_contains="$pref_prs")]},
+    {"tool": "search", "as": "sarah", "args": {"query": "small PRs test plan"},
+     "expect": [R("results[record.id=$pref_prs].space", equals="~")]},
+], connections={"sarah": SARAH_ALL, "rob": ROB},
+   notes="Three current preferences live in ~, so max: 1 changes nothing. The dry run reports counts without writing."))
+
+fixtures.append(F("F24", "Bulk re-tag", ["5.4.4", "7.4"], [
+    {"tool": "remember", "as": "sarah",
+     "args": {"bulk": [{"select": {"ids": ["$router_note"]}, "add_about": ["payments-api"]}]},
+     "expect": [R("bulk[0].retagged", equals=1), R("created", length=0)]},
+    {"tool": "get_entity", "as": "sarah", "args": {"ref": "payments-api"},
+     "expect": [R("memories[*].id", contains="$router_note")]},
+    {"tool": "get_entity", "as": "sarah", "args": {"ref": "edge-router"},
+     "expect": [R("memories[*].id", contains="$router_note")]},
+    {"tool": "remember", "as": "sarah",
+     "args": {"bulk": [{"select": {"ids": ["$router_note"]}, "remove_about": ["edge-router"]}]},
+     "expect": [R("bulk[0].retagged", equals=0), R("bulk[0].skipped.by_code.invalid_input", equals=1)]},
+], notes="Re-tagging edits about in place, so the memory keeps its id; its main subject (about[0]) can't be removed."))
+
+F25_LINK = xid("lnk", "ledger_dep_router")
+f25 = F("F25", "Dossier", ["5.4.6"], [
+    {"tool": "get_dossier", "as": "sarah", "args": {"topic": "payments-api", "budget_tokens": 2000},
+     "expect": [R("topic_resolution", equals="matched"), R("topic.id", equals="$payments_api"),
+                R("sections[name=memories].items[*].id", contains="$decision_pg"),
+                R("sections[name=memories].items[*].id", contains="$fact_pg_version"),
+                R("sections[name=links].items[*].id", contains="$ledger"),
+                R("sections[name=second_hop].items[*].id", contains="$edge_router"),
+                R("citations[*].ref", contains="$decision_pg"),
+                R("markdown", tokens_lte=2000)]},
+    {"tool": "get_dossier", "as": "sarah", "args": {"topic": "Alex"},
+     "expect": [R("topic_resolution", equals="ambiguous"), R("candidates", length=2)]},
+], seed_extra={"links": [{"id": F25_LINK, "type": "depends_on", "from": IDS["ledger"], "to": IDS["edge_router"],
+                          "label": None, "valid_from": None, "valid_to": None, "space": IDS["novapay_eng"],
+                          "provenance": prov(), "created_at": T0, "updated_at": T0, "extensions": {}}],
+               "ids": {"ledger_dep_router": F25_LINK}})
+f25["requires"] = {"optional_tools": "get_dossier"}
+fixtures.append(f25)
+
+DEPLOYS = xid("mem", "deploys")
+f26 = F("F26", "Semantic match", ["6.2.1"], [
+    {"tool": "search", "as": "sarah", "args": {"query": "how do we ship to production"},
+     "expect": [R("results[*].record.id", contains="$deploys")]},
+], seed_extra={"memories": [xmem(DEPLOYS, "fact", "Deploys go out on Tuesday mornings.", "novapay_eng",
+                                 about=("expense_api",))], "ids": {"deploys": DEPLOYS}},
+   notes="No word of the query appears in the memory; only semantic retrieval finds it.")
+f26["requires"] = {"search_modes": "semantic"}
+fixtures.append(f26)
+
+SERIES_B = xid("mem", "series_b")
+fixtures.append(F("F27", "Hybrid access", ["6.2.1", "4.7.3", "8.4"], [
+    {"tool": "search", "as": "rob", "args": {"query": "when does the funding round close"},
+     "expect": [R("results[*].record.id", not_contains="$series_b"), A("", text_not_contains="Series B")],
+     "capture": {"hidden_count": f"{SC}.hidden.count"}},
+    {"tool": "search", "as": "rob", "args": {"query": "Series B closes"},
+     "expect": [R("results[*].record.id", not_contains="$series_b"), R("hidden.count", equals="$hidden_count")]},
+    {"tool": "search", "as": "rob", "args": {"query": "zeppelin hovercraft"},
+     "expect": [R("hidden.count", equals="$hidden_count")]},
+], connections={"rob": ROB},
+   seed_extra={"memories": [xmem(SERIES_B, "status", "Series B closes in March.", "novapay_lead",
+                                 about=("alex_kim",))], "ids": {"series_b": SERIES_B}},
+   notes="Rob reads novapay but is not a member of the restricted novapay/leadership. With or without embeddings, neither the results nor the counts may depend on that memory."))
+
+# ---------------------------------------------------------------- knowledge library (K1–K10)
+kfix = []
+def K(id_, title, spec, steps, connections=None, seed_extra=None, notes=None):
+    f = F(id_, title, [f"KL {x}" for x in spec], steps, connections, True, seed_extra, notes)
+    f["requires"] = {"capability": "knowledge"}
+    kfix.append(f)
+
+SRC = xid("src", "src_eng")
+K_SEED = {"sources": [{"id": SRC, "space": IDS["novapay_eng"], "kind": "upload", "name": "Engineering uploads",
+                       "config": {}, "credential": None, "about": [], "schedule": {"manual": True},
+                       "propose": "manual", "state": "active", "created_by": "sarah",
+                       "created_at": T0, "updated_at": T0, "extensions": {}}],
+          "ids": {"src_eng": SRC}}
+RUNBOOK = ("# Deployment runbook\n\n## Releases\n\nDeploys go out on Tuesday mornings once the release checklist is "
+           "green.\n\n## Rollback\n\nTo roll back, redeploy the previous image tag from the registry and tell the "
+           "on-call channel.\n")
+def item(item_id="deploy-runbook", text=RUNBOOK, version="v1", title="Deployment runbook", deleted=False):
+    d = {"item_id": item_id, "title": title, "mime": "text/markdown", "version": version, "text": text}
+    if deleted: d = {"item_id": item_id, "deleted": True}
+    return d
+def ingest(items, full=False, capture_doc=True, expect=()):
+    st = {"ingest": {"source": "$src_eng", "items": items, "full_listing": full}, "by": "sarah",
+          "expect": list(expect)}
+    if capture_doc: st["capture"] = {"doc": "documents[item_id=deploy-runbook].id"}
+    return st
+PERSONAL = conn("sarah", ["~"])
+KC = {"sarah": SARAH_ALL, "personal": PERSONAL}
+CITATION = {"pattern": "^doc_[0-9A-HJKMNP-TV-Z]{26}#c[0-9]+$"}
+
+K("K1", "Ingest and search", ["3.2", "8.1"], [
+    ingest([item()], expect=[A("counts.added", equals=1), A("outcome", equals="ok")]),
+    {"tool": "search_knowledge", "as": "sarah", "args": {"query": "roll back previous image tag"},
+     "expect": [R("results[0].document.id", equals="$doc"), R("results[0].citation", matches=CITATION),
+                R("results[0].document.space", equals="novapay/engineering"),
+                R("results[0].document.source.kind", equals="upload"),
+                R("results[0].chunk.text", text_contains="previous image tag")]},
+], KC, K_SEED)
+
+K("K2", "Access", ["10", "8.2"], [
+    ingest([item()]),
+    {"tool": "search_knowledge", "as": "personal", "args": {"query": "roll back previous image tag"},
+     "expect": [R("results", length=0), R("hidden.count", equals=1)]},
+    {"tool": "get_document", "as": "personal", "args": {"id": "$doc"},
+     "expect": [A("isError", equals=True), R("error.code", equals="not_found")]},
+], KC, K_SEED, notes="The personal connection belongs to a member of novapay/engineering who didn't grant it, so the document counts in hidden (one current document), whatever the query.")
+
+K("K3", "Never in the brief or search", ["8.4"], [
+    ingest([item(text=RUNBOOK + "\nThe zebracorn canary runs before every deploy.\n", version="v1")]),
+    {"tool": "get_context_brief", "as": "sarah", "args": {"focus": "github.com/novapay/expense-api"},
+     "expect": [A("", text_not_contains="zebracorn")]},
+    {"tool": "get_context_brief", "as": "sarah", "args": {"focus": "space:novapay/engineering"},
+     "expect": [A("", text_not_contains="zebracorn")]},
+    {"tool": "search", "as": "sarah", "args": {"query": "zebracorn canary"},
+     "expect": [R("results", length=0)]},
+], KC, K_SEED)
+
+K("K4", "Re-sync", ["7.2", "3.2"], [
+    ingest([item()], expect=[A("counts.added", equals=1)]),
+    ingest([item()], capture_doc=False, expect=[A("counts.unchanged", equals=1), A("counts.added", equals=0),
+                                                A("counts.updated", equals=0)]),
+    ingest([item(text=RUNBOOK.replace("Tuesday", "Wednesday"), version="v2")], capture_doc=False,
+           expect=[A("counts.updated", equals=1), A("documents[item_id=deploy-runbook].id", equals="$doc")]),
+    {"tool": "search_knowledge", "as": "sarah", "args": {"query": "Wednesday mornings"},
+     "expect": [R("results[0].document.id", equals="$doc")]},
+    {"tool": "search_knowledge", "as": "sarah", "args": {"query": "Tuesday mornings"},
+     "expect": [R("results", text_not_contains="Tuesday")]},
+], KC, K_SEED, notes="A new version replaces the old text in place: same document id, old text gone.")
+
+K("K5", "Upstream deletion", ["7.2", "11.1"], [
+    ingest([item()]),
+    ingest([item(deleted=True)], capture_doc=False, expect=[A("counts.removed", equals=1)]),
+    {"tool": "get_document", "as": "sarah", "args": {"id": "$doc"},
+     "expect": [A("isError", equals=True), R("error.code", equals="not_found")]},
+    {"tool": "search_knowledge", "as": "sarah", "args": {"query": "roll back previous image tag"},
+     "expect": [R("results", length=0)]},
+], KC, K_SEED)
+
+K("K6", "Redaction", ["4.2"], [
+    ingest([item(text="# Staging\n\nThe staging deploy key is AKIAIOSFODNN7EXAMPLE, rotate it after the demo.\n")],
+           expect=[A("documents[item_id=deploy-runbook].redactions", equals=1)]),
+    {"tool": "search_knowledge", "as": "sarah", "args": {"query": "staging deploy key rotate"},
+     "expect": [R("results[0].chunk.text", text_contains="[REDACTED:aws_access_key:"),
+                A("", text_not_contains="AKIAIOSFODNN7EXAMPLE")]},
+    {"tool": "get_document", "as": "sarah", "args": {"id": "$doc"},
+     "expect": [A("", text_not_contains="AKIAIOSFODNN7EXAMPLE"), R("document.privacy.redactions", equals=1)]},
+], KC, K_SEED)
+
+K("K7", "Citation round trip", ["4.3", "5", "8.2"], [
+    ingest([item()]),
+    {"tool": "search_knowledge", "as": "sarah", "args": {"query": "roll back previous image tag"},
+     "capture": {"cit": f"{SC}.results[0].citation", "hash": f"{SC}.results[0].chunk.hash"},
+     "expect": [R("results[0].chunk.anchor", equals="c2")]},
+    {"tool": "get_document", "as": "sarah", "args": {"id": "$cit", "around": 0},
+     "expect": [R("chunks", length=1), R("chunks[0].anchor", equals="c2"), R("chunks[0].hash", equals="$hash"),
+                R("citation_status", equals="current"), R("total_chunks", equals=2)]},
+], KC, K_SEED, notes="The title heading is followed only by another heading, so it shares the first chunk (§4.3): the runbook has two chunks.")
+
+DEP_MEM = {"kind": "decision", "text": "Deploys go out on Tuesday mornings.",
+           "detail": "So the on-call engineer is around for the rest of the week.",
+           "about": ["expense-api"], "space": "novapay/engineering",
+           "source": {"kind": "document", "id": "$doc", "chunk": "c1"}}
+K("K8", "Proposal from a document", ["9.2"], [
+    ingest([item()]),
+    {"tool": "remember", "as": "sarah", "args": {"memories": [DEP_MEM]},
+     "capture": {"dep": f"{SC}.created[0].id"},
+     "expect": [R("created[0].state", equals="proposed")]},
+    {"tool": "get_context_brief", "as": "sarah", "args": {"focus": "github.com/novapay/expense-api"},
+     "expect": [A(ALL_IDS, not_contains="$dep")]},
+    {"confirm": "$dep", "by": "bob", "expect_ok": True},
+    {"tool": "search", "as": "sarah", "args": {"query": "Tuesday mornings deploys"},
+     "expect": [R("results[record.id=$dep].memory.state", equals="confirmed")]},
+], KC, K_SEED, notes="decision is in auto_confirm_kinds, but a memory drafted from a document always starts proposed. Bob, an editor of novapay/engineering, may confirm a non-rule kind.")
+
+K("K9", "Proposed status keeps the slot", ["9.3"], [
+    ingest([item()]),
+    {"tool": "remember", "as": "sarah",
+     "args": {"memories": [{"kind": "status", "text": "Beta build 1.0 submitted for review.", "about": ["mobile-app"],
+                            "space": "novapay/engineering/mobile",
+                            "source": {"kind": "document", "id": "$doc", "chunk": "c1"}}]},
+     "capture": {"new_status": f"{SC}.created[0].id"},
+     "expect": [R("created[0].state", equals="proposed"), R("ended", length=0)]},
+    {"tool": "get_context_brief", "as": "sarah", "args": {"focus": "mobile-app"},
+     "expect": [A(FOCUS_IDS, contains="$mobile_status"), A(FOCUS_IDS, not_contains="$new_status")]},
+    {"confirm": "$new_status", "by": "sarah", "expect_ok": True},
+    {"tool": "get_context_brief", "as": "sarah", "args": {"focus": "mobile-app"},
+     "expect": [A(FOCUS_IDS, contains="$new_status"), A(FOCUS_IDS, not_contains="$mobile_status")]},
+], KC, K_SEED)
+
+K("K10", "Full listing", ["7.2"], [
+    ingest([item(), item(item_id="old-notes", title="Old notes", text="# Old notes\n\nThe old CI ran on Jenkins.\n")],
+           capture_doc=False, expect=[A("counts.added", equals=2)]),
+    {"tool": "search_knowledge", "as": "sarah", "args": {"query": "old CI Jenkins"},
+     "capture": {"old": f"{SC}.results[0].document.id"}, "expect": [R("results", length_gte=1)]},
+    ingest([item()], full=True, capture_doc=False,
+           expect=[A("counts.unchanged", equals=1), A("counts.removed", equals=1)]),
+    {"tool": "get_document", "as": "sarah", "args": {"id": "$old"},
+     "expect": [A("isError", equals=True), R("error.code", equals="not_found")]},
+], KC, K_SEED)
+
+# ---------------------------------------------------------------- skills (SK1–SK8)
+skfix = []
+def SKF(id_, title, spec, steps, connections=None, notes=None):
+    f = F(id_, title, [f"Skills {x}" for x in spec], steps, connections, True, None, notes)
+    f["requires"] = {"capability": "skills"}
+    skfix.append(f)
+
+SKILL_MD = ("---\nname: release-checklist\ndescription: Steps to cut and verify a release of the Expense API. "
+            "Use before tagging a release.\n---\n\n# Release checklist\n\n1. Run the full test suite on main.\n"
+            "2. Check the staging smoke test is green.\n3. Tag the release and watch the deploy.\n")
+SKILL_MD_V2 = SKILL_MD + "4. Post the release notes in the team channel.\n"
+def save(md=SKILL_MD, extra=(), capture=True, expect=()):
+    st = {"tool": "save_skill", "as": "sarah",
+          "args": {"space": "novapay/engineering", "files": [{"path": "SKILL.md", "text": md}, *extra]},
+          "expect": list(expect)}
+    if capture: st["capture"] = {"skill": f"{SC}.skill.id"}
+    return st
+SKC = {"sarah": SARAH_ALL, "personal": PERSONAL}
+
+SKF("SK1", "Agent saves a skill", ["4.1", "5.3"], [
+    save(expect=[R("state", equals="proposed"), R("version", equals=1)]),
+    {"tool": "list_skills", "as": "sarah", "args": {},
+     "expect": [R("skills[*].name", not_contains="release-checklist"), R("pending_review.count", gte=1)]},
+    {"tool": "get_skill", "as": "sarah", "args": {"ref": "release-checklist"},
+     "expect": [A("isError", equals=True), R("error.code", equals="not_found")]},
+], SKC)
+
+SKF("SK2", "Owner confirms", ["4.1", "5.1", "5.2"], [
+    save(),
+    {"confirm": "$skill", "version": 1, "by": "bob", "expect_ok": False},
+    {"confirm": "$skill", "version": 1, "by": "sarah", "expect_ok": True},
+    {"tool": "list_skills", "as": "sarah", "args": {},
+     "expect": [R("skills[*].name", contains="release-checklist")]},
+    {"tool": "get_skill", "as": "sarah", "args": {"ref": "release-checklist"},
+     "expect": [R("skill.version", equals=1), R("file.path", equals="SKILL.md"),
+                R("file.text", text_contains="Tag the release")]},
+], SKC, notes="Bob is an editor of novapay/engineering: he can propose skills but only an owner confirms them.")
+
+SKF("SK3", "Update keeps the confirmed version", ["4.1", "5.2"], [
+    save(),
+    {"confirm": "$skill", "version": 1, "by": "sarah", "expect_ok": True},
+    save(md=SKILL_MD_V2, capture=False, expect=[R("state", equals="proposed"), R("version", equals=2),
+                                                R("diff_summary.changed", contains="SKILL.md")]),
+    {"tool": "get_skill", "as": "sarah", "args": {"ref": "release-checklist"},
+     "expect": [R("skill.version", equals=1), R("file.text", text_not_contains="release notes")]},
+    {"confirm": "$skill", "version": 2, "by": "sarah", "expect_ok": True},
+    {"tool": "get_skill", "as": "sarah", "args": {"ref": "release-checklist"},
+     "expect": [R("skill.version", equals=2), R("file.text", text_contains="release notes")]},
+], SKC)
+
+SKF("SK4", "Names in the brief, not bodies", ["6"], [
+    save(),
+    {"confirm": "$skill", "version": 1, "by": "sarah", "expect_ok": True},
+    {"tool": "get_context_brief", "as": "sarah", "args": {"focus": "github.com/novapay/expense-api"},
+     "expect": [A("", text_contains="release-checklist"), A("", text_not_contains="staging smoke test")]},
+], SKC)
+
+SKF("SK5", "Access", ["5.1", "5.2"], [
+    save(),
+    {"confirm": "$skill", "version": 1, "by": "sarah", "expect_ok": True},
+    {"tool": "list_skills", "as": "personal", "args": {},
+     "expect": [R("skills[*].name", not_contains="release-checklist")]},
+    {"tool": "get_skill", "as": "personal", "args": {"ref": "release-checklist"},
+     "expect": [A("isError", equals=True), R("error.code", equals="not_found")]},
+], SKC)
+
+SKF("SK6", "Name rules", ["3.1"], [
+    save(md=SKILL_MD.replace("name: release-checklist", "name: Release_Checklist"), capture=False,
+         expect=[A("isError", equals=True), R("error.code", equals="invalid_input")]),
+], SKC)
+
+SKF("SK7", "Secrets", ["5.3"], [
+    save(extra=[{"path": "references/notes.md", "text": "Deploy key: AKIAIOSFODNN7EXAMPLE\n"}], capture=False,
+         expect=[A("isError", equals=True), R("error.code", equals="secret_detected"),
+                 R("error.details.field", equals="references/notes.md")]),
+], SKC)
+
+SKF("SK8", "Warnings", ["8.2"], [
+    save(md=SKILL_MD.replace("---\n\n#", "allowed-tools: Bash(git:*)\n---\n\n#"),
+         extra=[{"path": "scripts/check.sh", "text": "#!/bin/sh\ngit status --short\n", "executable": True}],
+         capture=False,
+         expect=[R("state", equals="proposed"), R("warnings[*].code", contains="contains_scripts"),
+                 R("warnings[*].code", contains="permission_change")]),
+], SKC)
+
 os.makedirs(OUT, exist_ok=True)
 json.dump(world, open(os.path.join(OUT, "world.json"), "w"), indent=2)
 for f in fixtures:
     slug = f["title"].lower().replace(" ", "-")
     json.dump(f, open(os.path.join(OUT, f"F{int(f['id'][1:]):02d}-{slug}.json"), "w"), indent=2)
-print(len(fixtures), "fixtures")
+for sub, group, prefix in (("knowledge", kfix, "K"), ("skills", skfix, "SK")):
+    os.makedirs(os.path.join(OUT, sub), exist_ok=True)
+    for f in group:
+        slug = f["title"].lower().replace(" ", "-").replace(",", "")
+        n = int(f["id"][len(prefix):])
+        json.dump(f, open(os.path.join(OUT, sub, f"{prefix}{n:02d}-{slug}.json"), "w"), indent=2)
+print(len(fixtures), "fixtures,", len(kfix), "knowledge,", len(skfix), "skills")

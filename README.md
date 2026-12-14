@@ -8,7 +8,8 @@ preferences, facts, decisions, and the people and projects they are about) is ke
 and served to any AI tool over [MCP](https://modelcontextprotocol.io).
 
 Anyone can implement it. [ctxfed](https://github.com/Context-Federation/ctxfed) is the open-source reference server
-(Apache-2.0) and passes all 21 conformance fixtures.
+(Apache-2.0). It passes fixtures F1 to F21; F22 to F27 and the knowledge and skills fixtures were added on
+2026-12-14, ahead of their implementation.
 
 ## The specs
 
@@ -16,7 +17,9 @@ Anyone can implement it. [ctxfed](https://github.com/Context-Federation/ctxfed) 
 |---|---|---|
 | [MCP Spec](./mcp-spec.md) | 0.2-draft | Data model, spaces and access, the MCP tools, the brief, saving, trust, auth, export, conformance |
 | [Session Library](./session-library.md) | 0.1-draft | Your AI conversations across tools and machines: index, transcript format, collection, resume and handoff |
-| [Conformance fixtures](./conformance) | 0.2 | F1 to F21 as JSON, with a shared seed and a documented assertion format |
+| [Knowledge Library](./knowledge-library.md) | 0.1-draft | Long documents per space, from read-only sources that sync (GitHub, Linear, Twenty, Slack, Google Drive, uploads): chunks, citations, `search_knowledge`, proposals a person confirms |
+| [Shared Skills](./skills.md) | 0.1-draft | Agent Skills (`SKILL.md` folders) kept in spaces, confirmed by an owner, served over MCP and synced into each tool's skill folders |
+| [Conformance fixtures](./conformance) | 0.2 | F1 to F27, K1 to K10 and SK1 to SK8 as JSON, with a shared seed and a documented assertion format |
 
 Deferred ideas: [finer-grained roles](./deferred/roles.md).
 

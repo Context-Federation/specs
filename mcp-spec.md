@@ -2,9 +2,11 @@
 
 **Spec version:** 0.2-draft (living document)
 **Status:** Draft. Breaking changes are expected until 1.0.
-**Last updated:** 2026-12-04
+**Last updated:** 2026-12-14
 **Supersedes:** the 0.1 graph schema and MCP tool contract (unpublished drafts; Appendix B maps them to this spec).
-**Companion:** [`session-library.md`](./session-library.md) (sessions, transcripts and resume across tools).
+**Companions:** [`session-library.md`](./session-library.md) (sessions, transcripts and resume across tools),
+[`knowledge-library.md`](./knowledge-library.md) (long documents and the sources that keep them fresh) and
+[`skills.md`](./skills.md) (shared Agent Skills).
 **Licence:** [CC BY 4.0](./LICENSE). Implementations of this spec may use any licence.
 **Inputs:** lessons from an earlier hosted MVP, and a review in November 2026.
 
@@ -42,8 +44,8 @@ The second user is **a small team that shares spaces**, for example a company sp
 - Storing or replaying full conversation transcripts. Sessions are deferred (§14).
 - Real-time collaboration on shared spaces: comments, presence, approval workflows beyond §8.1. Shared spaces are shared stores of context, not a collaboration tool.
 - Managing space membership through MCP. Inviting and removing members is a human action in a UI (§4.7.4).
-- General-purpose graph analytics: multi-hop traversal, path finding, time travel.
-- Server-side AI extraction. The user's own agent does extraction on the user's tokens (§5.6, `import_context`).
+- General-purpose graph analytics: multi-hop traversal, path finding, time travel. (The dossier's bounded second hop, §5.4.6, is the one exception.)
+- Server-side AI extraction. The user's own agent does extraction on the user's tokens (§5.6, `import_context`). The knowledge library allows opt-in server drafting of *proposals* only ([Knowledge Library §9.1](./knowledge-library.md)).
 - Standardising a ranking algorithm. Ranking is conformance-tested by behaviour, not by formula (§12).
 
 ---
@@ -167,6 +169,7 @@ A *slot* is `(space, kind, about[0], key, scope)`. It applies to `status`, `hand
 - Writing a new memory into an occupied slot MUST end the current occupant: set its `valid_to` to now, and set the new memory's `supersedes` to it.
 - The write response MUST report the ended memory (§7.4).
 - Multi-valued kinds are never ended implicitly.
+- **A proposed memory never ends an occupant.** Slot replacement (and `supersedes`) takes effect when the new memory is confirmed (§8.1), not when it is written.
 
 ### 4.4 Link
 
@@ -203,7 +206,7 @@ A *slot* is `(space, kind, about[0], key, scope)`. It applies to `status`, `hand
 
 - **`actor.kind`** is one of `agent`, `human`, `import` or `system`.
 - **`actor.client` MUST come from the authenticated connection**, for example the OAuth client id or a local client config name. It never comes from a tool argument. A tool argument MAY supply a display `name` only.
-- **`sources[].kind`** is an open set. The baseline values are `conversation`, `file`, `url`, `manual` and `memory` (derived from another memory, with `id`).
+- **`sources[].kind`** is an open set. The baseline values are `conversation`, `file`, `url`, `manual`, `memory` (derived from another memory, with `id`), `session` ([Session Library §3.6](./session-library.md)) and `document` (a knowledge library citation with `id`, `chunk`, `hash`, `version` and `quote`, [Knowledge Library §5](./knowledge-library.md)).
 - **`sources` MAY be empty.**
 
 ### 4.6 Scope and project resolution
@@ -398,11 +401,17 @@ The registry is exposed at runtime as the `cf://vocabulary` resource, and in the
   ```jsonc
   "dev.contextfederation/context": {
     "spec_version": "0.2",
-    "limits": { "max_batch_items": 100, "max_text_chars": 2000, "max_detail_chars": 8000, "max_tokens_ceiling": 4000, "max_space_depth": 8 },
+    "limits": { "max_batch_items": 100, "max_text_chars": 2000, "max_detail_chars": 8000, "max_tokens_ceiling": 4000, "max_space_depth": 8,
+                "max_bulk_records": 500, "max_dossier_tokens": 16000 },
     "token_estimator": "chars/4",          // §6.3
     "auto_confirm_kinds": ["preference", "fact", "decision", "status", "handoff"],   // §8.1
     "confirmation": ["elicitation", "review_ui"],
-    "shared_spaces": true                   // false on single-user deployments
+    "shared_spaces": true,                  // false on single-user deployments
+    "search_modes": ["lexical"],            // add "semantic" when embeddings are on (§6.2.1)
+    "optional_tools": ["get_dossier"],      // optional tools of this spec that the server offers (§5.4.6)
+    "sessions": { /* Session Library §7 */ },        // companion capabilities, present only when supported
+    "knowledge": { /* Knowledge Library §8.6 */ },
+    "skills": { /* Skills §5.4 */ }
   }
   ```
 
@@ -460,6 +469,10 @@ If a write reports skipped items, read the reason and retry them correctly.
 | `get_entity` | One entity with its current memories and 1-hop links | `readOnlyHint: true`, `idempotentHint: true` |
 | `remember` | Batch create, update, move, create personal or owned sub-spaces, mark helpful (§7) | `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: true` |
 | `forget` | End or delete a record (§7.5) | `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: true` |
+| `get_dossier` *(optional)* | Everything about one topic within a token budget, with citations (§5.4.6) | `readOnlyHint: true`, `idempotentHint: true` |
+
+Companion specs add optional tools: `list_sessions`, `get_session`, `get_session_handoff` (Session Library),
+`search_knowledge`, `get_document` (Knowledge Library) and `list_skills`, `get_skill`, `save_skill` (Skills).
 
 **What every tool MUST do**
 
@@ -471,20 +484,21 @@ If a write reports skipped items, read the reason and retry them correctly.
 
 **Tool names**
 
-- They are exactly as listed above.
+- They are exactly as listed above, or in a companion spec.
 - Servers MAY expose additional tools, but only with a vendor prefix (`acme_…`). Each extra tool costs context, so servers SHOULD NOT add them.
 
 #### 5.4.1 `get_context_brief`
 
 ```ts
 input: {
-  focus?: string,            // any ref (§7.2): repo URL, project, person, trip…; omit for an overview
+  focus?: string,            // any ref (§7.2): repo URL, project, person, trip…, or a space (§6.1); omit for an overview
   max_tokens?: number,       // upper bound, default 700, ≤ limits.max_tokens_ceiling
   include_past_status?: boolean  // default false
 }
 output: {
   markdown: string,          // identical to the text content block
   focus: { id: string, type: string, label: string, space: string, resolved_from: string } | null,
+                             // for a space focus: id is the spc_ id, type is "space", label the space name, space its path
   focus_resolution: "matched" | "none_given" | "not_found" | "ambiguous",
   candidates?: Array<{ id: string, label: string, type: string, space: string }>,   // when ambiguous
   sections: Array<{ name: "owner"|"rules"|"focus"|"preferences"|"active"|"spaces",
@@ -520,7 +534,8 @@ output: {
     via?: string             // for links: "Payments API depends_on → Ledger"
   }>,
   truncated: boolean,
-  hidden: { count: number }  // not query-dependent (§4.7.3)
+  hidden: { count: number },  // not query-dependent (§4.7.3)
+  knowledge_hint?: { count: number }   // passages search_knowledge would find (Knowledge Library §8.4)
 }
 ```
 
@@ -572,6 +587,14 @@ input: {
     inherit_members?: boolean
   }>,
   moves?: Array<{ ref: string, space: string }>,   // §4.7.4; widening moves need confirmation
+  bulk?: Array<{             // §5.4.4.1: move or re-tag many records at once
+    select: { ids?: string[], space?: string, include_sub_spaces?: boolean, kinds?: MemoryKind[],
+              record_types?: Array<"memory"|"entity"|"link">, about?: string, query?: string },
+    move_to?: string,        // a space path or id
+    add_about?: string[],    // entity refs, memories only
+    remove_about?: string[], // entity refs, memories only; never about[0]
+    max?: number             // default 100, ≤ limits.max_bulk_records
+  }>,
   helpful?: string[],        // mem ids that helped in this task (§7.6)
   space?: string,            // default space for items without their own
   source?: Source,           // default for items without their own
@@ -586,6 +609,9 @@ output: {
   merged:  Array<{ path: string, id: string, reason: "duplicate_memory" | "existing_entity" }>,
   moved:   Array<{ path: string, id: string, from: string, to: string, state: "done" | "proposed" }>,
   ended:   Array<{ id: string, reason: "slot_replaced" | "superseded" }>,
+  bulk?:   Array<{ path: string, matched: number, moved: { done: number, proposed: number }, retagged: number,
+                   skipped: { count: number, by_code: Record<string, number> }, review_group?: string,
+                   sample_ids: string[], truncated: boolean }>,
   skipped: Array<{ path: string, code: ErrorCode, message: string,
                    candidates?: EntitySkeleton[], suggestions?: string[] }>,
   warnings: Array<{ path: string, message: string }>,
@@ -595,9 +621,37 @@ output: {
 
 - **`path`** is a JSON pointer into the input, for example `/memories/3`.
 - **Every created item reports its space path,** so the agent can tell the user where it was saved.
-- **Order of processing:** `spaces`, then entities, memories, links, then `moves`. Space handles can be used in `space` fields of the same call.
+- **Order of processing:** `spaces`, then entities, memories, links, then `moves`, then `bulk`. Space handles can be used in `space` fields of the same call.
 - **Membership is never managed through MCP** (§1.2).
 - **Links echo resolved data.** Every link item in `created` MUST include the resolved type and endpoint labels.
+
+##### 5.4.4.1 Bulk move and re-tag
+
+Reorganising a space (moving forty items out of `~` into a new team space, or attaching a set of memories to a
+project) should be one call and one review, not forty.
+
+- **Selection.** `select` needs `ids`, or `space`, or `query`. All given filters must match (AND). `space` selects
+  that space only, or its subtree with `include_sub_spaces: true`. `about` selects memories whose `about` contains the
+  resolved entity. `query` uses `search` matching (§6.2), not ranking: every record it would return is selected.
+  Only records in **writable** spaces (§4.7.3) are selected; readable records in other spaces are counted under
+  `skipped.by_code.forbidden_space`. Current records only.
+- **Limit.** If more than `max` records match, nothing is changed: the item is skipped with `limit_exceeded` and
+  `details.matched`. `dry_run: true` returns the counts and up to 50 `sample_ids`, so an agent can show the person
+  what would change before doing it.
+- **`move_to`** moves each selected record as `moves` does (§4.7.4). A move that widens visibility is `proposed`.
+  All proposed moves of one bulk item form one **review group** (`review_group`): the review page MUST let a person
+  confirm or reject the group as a whole, and MAY let them deselect records first. Moving an entity does not move
+  the memories about it; select them too.
+- **`add_about` / `remove_about`** change memories' `about` lists **in place**. This is the one in-place edit of a
+  memory through MCP (§7.4), because it changes what a memory is filed under, not what it says. `about[0]`, the
+  main subject, is never removed or replaced (such records are skipped with `invalid_input`); additions are
+  appended. Tags are entities: to tag records with a topic, create the topic as an entity and add it to `about`
+  (§4.7.1, "topics are entities"). Entities and links in the selection are skipped for these operations.
+- **Confirmed rules from agents.** `move_to` on a confirmed rule follows the widening rule above; `add_about` and
+  `remove_about` on rules are allowed, since a rule's applicability depends on its space and scope, not `about`.
+- **Report.** `bulk[i]` gives the counts. Per-record entries appear in `moved` and `updated` (with `path`
+  `/bulk/<i>`) for at most 50 records per bulk item; beyond that `truncated` is true.
+- **Not in bulk:** ending or deleting. `forget` stays one record at a time.
 
 #### 5.4.5 `forget`
 
@@ -618,6 +672,71 @@ output: {
 - **Without cascade.** Ending or deleting an entity that has current scoped memories or links, with `cascade: false`, returns error `conflict` with a preview: `details.would_affect = { memories: n, links: m, sample: [...] }`.
 - **What `delete` must remove.** `delete` MUST remove the record from primary storage and from derived indexes (search, embeddings) within the request, or within a bounded and documented delay.
 - **What `delete` must keep.** It MUST NOT leave the text in audit logs that MCP can read.
+
+#### 5.4.6 `get_dossier` (optional)
+
+Everything a server knows about one topic, assembled within a token budget, for an agent that needs depth rather
+than a session-start overview. Servers that offer it list `"get_dossier"` in `optional_tools` (§5.2).
+
+```ts
+input: {
+  topic: string,             // any ref (§7.2) or a space (§6.1); free text falls back to search
+  budget_tokens?: number,    // upper bound, default 4000, ≤ limits.max_dossier_tokens (default 16000)
+  spaces?: string[],         // optional filter, as in search
+  include_knowledge?: boolean,   // default true when the server has the knowledge capability
+  include_past?: boolean     // default false
+}
+output: {
+  markdown: string,
+  topic: { kind: "entity" | "space" | "query", id?: string, type?: string, label: string, space?: string, resolved_from: string },
+  topic_resolution: "matched" | "ambiguous" | "query",
+  candidates?: Array<{ id: string, label: string, type: string, space: string }>,   // when ambiguous
+  sections: Array<{ name: "entity"|"state"|"rules"|"memories"|"links"|"second_hop"|"knowledge",
+                    items: Array<{ id: string, kind?: string, text: string, space: string, citations?: string[] }> }>,
+  citations: Array<{ ref: string, label: string, space: string, url?: string }>,   // every mem_ id and doc_…#cN shown
+  omitted: { count: number },
+  hidden: { count: number },
+  estimated_tokens: number
+}
+```
+
+**Resolution.** `topic` resolves like the brief's focus (§6.1), across readable spaces. Ambiguous: `candidates` and no
+content (not an error). Not found: `topic.kind` is `"query"`, and the dossier is built from `search` results and,
+when available, `search_knowledge` passages for the text.
+
+**Sections for an entity, in order** (empty ones omitted). Item `id`s are the memory id, the entity id for `links`
+and `second_hop`, and the citation for `knowledge`.
+
+1. **`entity`:** label, type, space path, description, aliases on one line.
+2. **`state`:** the current `status` and `handoff`.
+3. **`rules`:** confirmed rules scoped to the entity, framed as instructions (as the brief's "In this project").
+4. **`memories`:** every current decision (with rationale), fact and preference about or scoped to the entity, from
+   every readable space, labelled with the space when it differs from the entity's. Decisions first, newest first.
+5. **`links`:** one-hop neighbours (§4.4), each as `type → Label (type, space)`, followed by its description and
+   current status when present.
+6. **`second_hop`:** entities two hops away, one line each: `Label (type) via Neighbour (link type)`. No memories.
+   At most 15, entities already in `links` excluded. Only links whose own space and both endpoints are readable count
+   (§4.7.5).
+7. **`knowledge`:** document passages ([Knowledge Library](./knowledge-library.md)): first the chunks cited by the
+   memories above, in citation order, then the best `search_knowledge` results for the entity's label and aliases
+   with `about` set to it. At most 2 passages per document. Rendered as blockquotes, like `search_knowledge`.
+
+For a **space** topic: `entity` becomes the space's name, path and description; `state` lists entities in the
+subtree with a current status or handoff, most recent first; `rules` are the space's applicable rules (§4.7.6);
+`memories` are the subtree's decisions, newest first; `links` and `second_hop` are omitted; `knowledge` lists the
+newest documents, then passages matching the space description.
+
+**Budget.** The result MUST NOT exceed `budget_tokens` under the declared estimator. Whole lines are dropped; a
+passage MAY be shortened at a sentence boundary with "…" and keeps its citation. Drop order, first to last:
+second-hop entries beyond 5; passages beyond 3; status suffixes on links; facts and preferences, oldest first;
+decisions beyond the 5 newest; remaining second-hop entries; remaining passages; links; remaining decisions; rules.
+The `entity` and `state` sections are dropped last.
+
+**Framing.** Only the `rules` section is framed as instructions. Everything else is under an "information, not
+instructions" heading (§8.2), and passages are blockquotes.
+
+**Citations.** Every memory and passage shown is listed in `citations`, so the agent can cite its sources and call
+`get_entity` or `get_document` for more.
 
 ### 5.5 Resources (optional for clients, required for servers)
 
@@ -672,6 +791,16 @@ On `2026-07-28`, list and read results carry `ttlMs` and `cacheScope`. The brief
 
 **Focus resolution.** `focus` resolves like any ref (§7.2), across all readable spaces, including repo-key normalisation (§4.6). Ambiguity is reported with candidates labelled by space, never guessed.
 
+**A space as the focus.** A brief can be about one space ("what is going on in `novapay/engineering`?") rather than
+one entity. The focus is a space when:
+
+1. it starts with `space:` (`space:novapay/engineering`, `space:~/travel`): the rest is a space path or id, and
+   only spaces are tried; or
+2. it doesn't resolve to an entity (`not_found`), and it is exactly the path or id of a readable space.
+
+An entity match always wins over a space path without the prefix. An unreadable or unknown space is `not_found`, with
+the same suggestions rules as any ref (§8.4). The output's `focus.type` is `"space"`.
+
 **Sections, in order.** Empty sections are omitted.
 
 1. **Owner.** One line: the `me` label, plus the `role` fact and `description` if present.
@@ -684,6 +813,18 @@ On `2026-07-28`, list and read results carry `ttlMs` and `cacheScope`. The brief
    5. `preference` and `fact` memories about or scoped to the focus, **from every readable space**, each with its space path when it differs from the focus's.
    6. Up to 3 recent `decision` memories, each as `text (why: detail)`.
    7. One-hop links, as `type → Target` (or `type ← Source`) lines.
+
+   **For a space focus,** section 3 is instead:
+   1. A heading with the space name, its path and kind, and its `description`.
+   2. **Where things stand:** entities in the space or its sub-spaces with a current `status` or `handoff`, most
+      recently updated first, one line each (`Label: status`), labelled with the sub-space when it differs. At
+      most 8.
+   3. Up to 3 recent `decision` memories from the space and its sub-spaces, each as `text (why: detail)`.
+   4. Optionally, one line naming confirmed skills ([Skills §6](./skills.md)) and one line counting knowledge
+      documents ([Knowledge Library §8.4](./knowledge-library.md)).
+
+   Rules (section 2) are the rules that apply to a focus living in that space (§4.7.6). Preferences (section 4) come
+   from `~` and the space's chain.
 4. **Preferences.** The user's preferences and `me` facts from `~`, plus those from the focus's space chain.
 5. **Active.** Present only when no focus was given or resolved. It lists entities with a current `status` or `handoff` updated recently, across all readable spaces, most recent first, one line each, labelled with its space. This is the "what were we doing?" list that lets any conversation pick up where it left off.
 6. **Spaces.** One line with the writable spaces, truncated first. It helps the agent choose where to save.
@@ -704,7 +845,7 @@ On `2026-07-28`, list and read results carry `ttlMs` and `cacheScope`. The brief
   1. the spaces line;
   2. preference tail;
   3. active items beyond the 5 most recent;
-  4. links;
+  4. links, and a space focus's status lines beyond the 3 most recent;
   5. older decisions;
   6. focus facts and preferences;
   7. global rules beyond the first N (default N = 8);
@@ -727,6 +868,50 @@ Servers choose their own ranking: lexical, embeddings, hybrid, or anything else.
 - **Across spaces.** Without a `spaces` filter, search covers every readable space. Every result carries its space path.
 - **Filters apply.** The currency and space-access filters apply.
 - **Answers, not edges.** Results render the answer (`rendered`), not only the edge.
+
+### 6.2.1 Hybrid retrieval (semantic search)
+
+Word matching misses questions phrased differently from the answer: "how do we ship to production?" against "Deploys
+go out on Tuesday mornings". Servers MAY add **semantic retrieval** with embeddings. It is optional: a server without
+embeddings conforms fully, and advertises `search_modes: ["lexical"]` (§5.2). A server with them advertises
+`["lexical", "semantic"]`.
+
+**What is embedded.** When semantic retrieval is on, the server embeds:
+
+- each memory: its kind, `text`, `detail` and the labels of its `about` entities;
+- each entity: label, aliases, type and `description`;
+- each knowledge chunk ([Knowledge Library §4.3](./knowledge-library.md)), prefixed with its document title and
+  heading path.
+
+Links are not embedded; they are found through their endpoints. Session transcripts are not embedded for `search`.
+The embedding model and its dimensions are implementation-defined.
+
+**Requirements.**
+
+1. **Access before ranking.** The candidate set for both lexical and semantic retrieval MUST be restricted to
+   readable spaces (§4.7.3) *before* scoring and top-k selection, for example by filtering the vector query on space
+   ids. Taking a global top-k and filtering afterwards is not allowed: besides losing results, it makes the number
+   and order of results depend on records the connection can't read.
+2. **No leaks through numbers.** Scores, result counts, `truncated` and `hidden` MUST be computed from the readable
+   candidates only (`hidden` is not query-dependent, §4.7.3). Scores are server-relative, for ordering only.
+3. **Exact matches still win** (§6.2). Fusion MUST NOT rank a semantic-only result above an exact identifier, slug,
+   alias or repo-key match. Fixture F7 applies unchanged.
+4. **Nothing is better than noise.** Every embedding has a nearest neighbour. A semantic-only candidate MUST pass a
+   similarity floor chosen by the server; a query that matches nothing lexically and nothing above the floor returns
+   no results.
+5. **Filters apply** to semantic candidates exactly as to lexical ones: currency, `kinds`, `entity_types`, `spaces`,
+   and the scope exclusion of §6.2.
+6. **Derived data.** Embeddings are derived indexes: they are deleted with their record (§5.4.5), never exported
+   (§11), and recomputed when the text changes. Vectors from different models MUST NOT be compared; a model change
+   re-embeds everything before semantic retrieval resumes.
+7. **Graceful fallback.** If the embedding service is unavailable, search answers lexically and MAY add a warning;
+   it MUST NOT fail.
+
+*(non-normative)* **Fusion.** Reciprocal rank fusion works well and needs no score calibration: for each candidate,
+`score = Σ w_i / (k + rank_i)` over the lexical and semantic lists, with `k = 60`, `w_lexical = 1.0` and
+`w_semantic = 0.8`; then add the focus and decision boosts of §6.2, and put exact identifier matches first.
+Retrieve about 50 candidates from each list. Small sentence-embedding models (tens of millions of parameters,
+384 dimensions) run on a CPU in well under a second per query and are enough for short memories and chunks.
 
 ### 6.3 Token estimates
 
@@ -809,7 +994,8 @@ Re-running the same import MUST NOT create duplicates.
 
 - **Rules start as proposed.** A `rule` written by an `agent` actor MUST be stored as `state: "proposed"`. Proposed rules MUST NOT be rendered as instructions by the brief. They appear only in the footer count.
 - **Other kinds.** Servers MAY auto-confirm other kinds, and advertise which in `auto_confirm_kinds`. Any kind not in that list starts as `proposed`.
-- **Widening moves.** A move that makes a record visible to more people (§4.7.4) MUST start as proposed in the same way.
+- **Widening moves.** A move that makes a record visible to more people (§4.7.4) MUST start as proposed in the same way. Proposed moves from one `bulk` item (§5.4.4.1) form a review group that can be confirmed together.
+- **Memories drafted from documents** start as proposed whatever their kind ([Knowledge Library §9.2](./knowledge-library.md)), and so does every skill version an agent writes ([Skills §4](./skills.md)).
 - **Rules in shared spaces** reach every member's agents, so they are the highest-risk writes. They MUST be confirmed by a human `owner` of that space (directly or through an inherited membership), who may be the writer themselves. An `editor` can propose them but not confirm them. The brief MAY show who confirmed a shared rule. Finer-grained roles are [deferred](./deferred/roles.md).
 - **The `rule` kind is a trust boundary,** not only a category.
 - **Ending or replacing a confirmed rule** is also the person's decision. An `agent` actor MUST NOT end or delete a confirmed rule (`forget` returns `conflict`). It MAY save a replacement `rule` with `supersedes` pointing at it: the replacement starts as proposed, and the confirmed rule stays in force until the replacement is confirmed, then ends. A memory of another kind MUST NOT supersede a confirmed rule from an agent.
@@ -993,6 +1179,15 @@ Conformance is defined by **fixtures**, not formulas.
 | F19 | Cross-space read | With focus "Lisbon trip" (`~/travel`), a preference about it stored in `~` appears in the focus section, labelled with its space |
 | F20 | Needs space | With default write space `"ask"` and no elicitation support, an item with no space is skipped with `needs_space` and suggestions; with elicitation, the user's pick is used |
 | F21 | Widening move | Moving a memory from `~` to `novapay` is reported as `proposed` and stays in `~` until confirmed |
+| F22 | Space focus | `focus: "novapay/engineering"` and `"space:novapay"` resolve to spaces; the brief has the space's rules, statuses from its sub-spaces and its decisions, and nothing from `~/travel` |
+| F23 | Bulk widening move | A bulk move of two memories from `~` to `novapay` is proposed as one review group; a reader of `novapay` sees neither |
+| F24 | Bulk re-tag | `add_about` files a memory under a second entity in place (same id); removing its main subject is skipped |
+| F25 | Dossier *(servers offering `get_dossier`)* | The dossier for a repo has its decision and fact, its linked system and a second-hop entity, all within the budget |
+| F26 | Semantic match *(servers with semantic search)* | "how do we ship to production" finds "Deploys go out on Tuesday mornings" |
+| F27 | Hybrid access | A query that matches a memory in a space the user isn't a member of returns nothing from it, and the hidden count is the same as for a query that matches nothing |
+
+Fixtures that name a capability (F25, F26, and the companion fixtures K1–K10 and SK1–SK8) are required only for
+servers that advertise it (`"requires"` in the fixture file).
 
 ---
 
@@ -1022,13 +1217,13 @@ Conformance is defined by **fixtures**, not formulas.
 | Item | Why deferred | Where it lives |
 |---|---|---|
 | Sessions, threads, cross-tool resume | Now specified separately as an optional companion; `handoff` memories stay the lightweight path | [`session-library.md`](./session-library.md) |
-| Multi-hop traversal, `find_path`, `get_subgraph` | Two-hop results were noise in the MVP | None |
+| Multi-hop traversal, `find_path`, `get_subgraph` | Two-hop results were noise in the MVP; the dossier's bounded, one-line second hop (§5.4.6) is the only exception | None |
 | `as_of` time travel, bitemporal | Not needed for the brief | None |
 | Detail tiers (skeleton / summary / full) | Replaced by rendered and structured output plus budgets | None |
 | Standardised scoring and the verb lexicon | Replaced by fixtures | None |
 | `confidence` as calibrated probability | Nothing used it; ranking uses `helpful_count` | None |
 | Collaboration on shared spaces (comments, approvals beyond §8.1, notifications) | Spaces are shared context, not a collaboration tool | None |
-| Server-side AI ingestion | The user's agent does it through `import_context` | None |
+| Server-side AI ingestion | The user's agent does it through `import_context`; opt-in server drafting of proposals from documents is in the knowledge library | [`knowledge-library.md`](./knowledge-library.md) §9 |
 | OKF export | OQ-5 | None |
 | Subscriptions and change notifications | Client support is too uneven | None |
 
@@ -1052,10 +1247,14 @@ Conformance is defined by **fixtures**, not formulas.
 | OQ-12 | Organisations and identity for shared spaces: SSO, domain-verified orgs, admin roles above space `owner`, billing? | Needed before company-wide use. Ties into commercial licensing. |
 | OQ-13 | Should owners of a shared space be able to stop members from exporting it, or limit which client types may be granted it (for example, "only company-approved clients")? | Corporate requirement versus personal portability. |
 | OQ-14 | Should a memory be able to live in several spaces, or must it be copied? | v0.2: exactly one space. Copying keeps provenance simple. |
+| OQ-15 | Should `search` and `search_knowledge` share one ranked list for clients that call only `search`? | Kept apart in 0.2 so curated context isn't drowned by passages; `knowledge_hint` points to the other tool. |
+| OQ-16 | Is a bulk re-tag through `about` enough, or do records need free-form labels? | 0.2: topics are entities. Revisit if people create many entities only to tag. |
 
 ---
 
 ## 16. Changelog
+
+- **0.2-draft, company brain (2026-12-14):** a space can be the brief's focus (§6.1). `remember.bulk` moves and re-tags many records at once; widening bulk moves form one review group (§5.4.4.1, §8.1). Optional `get_dossier` gathers everything about a topic within a budget, with a bounded second hop and knowledge passages (§5.4.6). Hybrid retrieval: embeddings stay optional; access filtering happens before ranking, and exact matches still win (§6.2.1). A proposed memory never ends a slot occupant (§4.3.2). New companions [`knowledge-library.md`](./knowledge-library.md) and [`skills.md`](./skills.md); `document` and `session` provenance sources (§4.5). Fixtures F22 to F27; OQ-15 and OQ-16.
 
 - **0.2-draft, hidden counts and import checks (2026-12-14):** `search`'s hidden count no longer depends on the query; it is the brief's figure (§4.7.3, §5.4.2). Bundle import applies `remember`'s checks to every record (§11.1). Fixture F2 checks that two different queries report the same hidden count.
 
