@@ -109,5 +109,5 @@
       ]
     }
   ],
-  "notes": "The scoped rule applies only inside its project, so a brief about the whole space leaves it out. Statuses come from sub-spaces too (novapay/mobile)."
+  "notes": "The scoped rule applies only inside its project, so a brief about the whole space leaves it out. Statuses come from sub-spaces too (novapay/engineering/mobile)."
 }

@@ -449,7 +449,7 @@ fixtures.append(F("F22", "Space focus", ["6.1", "4.7.6"], [
     {"tool": "get_context_brief", "as": "work_only", "args": {"focus": "space:~/relationship"},
      "expect": [R("focus_resolution", equals="not_found"), A("", text_not_contains="Anniversary")]},
 ], connections={"sarah": SARAH_ALL, "work_only": WORK_ONLY},
-   notes="The scoped rule applies only inside its project, so a brief about the whole space leaves it out. Statuses come from sub-spaces too (novapay/mobile)."))
+   notes="The scoped rule applies only inside its project, so a brief about the whole space leaves it out. Statuses come from sub-spaces too (novapay/engineering/mobile)."))
 
 fixtures.append(F("F23", "Bulk widening move", ["5.4.4", "4.7.4", "8.1"], [
     {"tool": "remember", "as": "sarah",

@@ -613,7 +613,8 @@ output: {
                    skipped: { count: number, by_code: Record<string, number> }, review_group?: string,
                    sample_ids: string[], truncated: boolean }>,
   skipped: Array<{ path: string, code: ErrorCode, message: string,
-                   candidates?: EntitySkeleton[], suggestions?: string[] }>,
+                   candidates?: EntitySkeleton[], suggestions?: string[],
+                   details?: Record<string, unknown> }>,   // as in §5.7, e.g. details.matched for a bulk item
   warnings: Array<{ path: string, message: string }>,
   pending_review?: { count: number, url?: string }
 }
@@ -632,11 +633,13 @@ project) should be one call and one review, not forty.
 
 - **Selection.** `select` needs `ids`, or `space`, or `query`. All given filters must match (AND). `space` selects
   that space only, or its subtree with `include_sub_spaces: true`. `about` selects memories whose `about` contains the
-  resolved entity. `query` uses `search` matching (§6.2), not ranking: every record it would return is selected.
+  resolved entity. `kinds` and `about` select memories only; `record_types` defaults to all three. `query` uses
+  `search` matching (§6.2), not ranking: every record it would return is selected.
   Only records in **writable** spaces (§4.7.3) are selected; readable records in other spaces are counted under
-  `skipped.by_code.forbidden_space`. Current records only.
-- **Limit.** If more than `max` records match, nothing is changed: the item is skipped with `limit_exceeded` and
-  `details.matched`. `dry_run: true` returns the counts and up to 50 `sample_ids`, so an agent can show the person
+  `skipped.by_code.forbidden_space`, and `ids` that match no readable record under `skipped.by_code.not_found`.
+  Current records only. `matched` counts the selected records.
+- **Limit.** If more than `max` records are selected, nothing is changed: the item is skipped with `limit_exceeded` and
+  `details.matched` (§5.4.4, `skipped[].details`). `dry_run: true` returns the counts and up to 50 `sample_ids`, so an agent can show the person
   what would change before doing it.
 - **`move_to`** moves each selected record as `moves` does (§4.7.4). A move that widens visibility is `proposed`.
   All proposed moves of one bulk item form one **review group** (`review_group`): the review page MUST let a person
@@ -646,7 +649,8 @@ project) should be one call and one review, not forty.
   memory through MCP (§7.4), because it changes what a memory is filed under, not what it says. `about[0]`, the
   main subject, is never removed or replaced (such records are skipped with `invalid_input`); additions are
   appended. Tags are entities: to tag records with a topic, create the topic as an entity and add it to `about`
-  (§4.7.1, "topics are entities"). Entities and links in the selection are skipped for these operations.
+  (§4.7.1, "topics are entities"). Entities and links in the selection are skipped for these operations, and
+  counted under `invalid_input` unless the same item also moves them.
 - **Confirmed rules from agents.** `move_to` on a confirmed rule follows the widening rule above; `add_about` and
   `remove_about` on rules are allowed, since a rule's applicability depends on its space and scope, not `about`.
 - **Report.** `bulk[i]` gives the counts. Per-record entries appear in `moved` and `updated` (with `path`
@@ -688,7 +692,8 @@ input: {
 }
 output: {
   markdown: string,
-  topic: { kind: "entity" | "space" | "query", id?: string, type?: string, label: string, space?: string, resolved_from: string },
+  topic: { kind: "entity" | "space" | "query", id?: string, type?: string, label: string, space?: string, resolved_from: string } | null,
+                             // null when ambiguous
   topic_resolution: "matched" | "ambiguous" | "query",
   candidates?: Array<{ id: string, label: string, type: string, space: string }>,   // when ambiguous
   sections: Array<{ name: "entity"|"state"|"rules"|"memories"|"links"|"second_hop"|"knowledge",
@@ -700,8 +705,8 @@ output: {
 }
 ```
 
-**Resolution.** `topic` resolves like the brief's focus (§6.1), across readable spaces. Ambiguous: `candidates` and no
-content (not an error). Not found: `topic.kind` is `"query"`, and the dossier is built from `search` results and,
+**Resolution.** `topic` resolves like the brief's focus (§6.1), across readable spaces. Ambiguous: `topic` is `null`,
+with `candidates` and no content (not an error). Not found: `topic.kind` is `"query"`, and the dossier is built from `search` results and,
 when available, `search_knowledge` passages for the text.
 
 **Sections for an entity, in order** (empty ones omitted). Item `id`s are the memory id, the entity id for `links`
@@ -726,7 +731,7 @@ subtree with a current status or handoff, most recent first; `rules` are the spa
 `memories` are the subtree's decisions, newest first; `links` and `second_hop` are omitted; `knowledge` lists the
 newest documents, then passages matching the space description.
 
-**Budget.** The result MUST NOT exceed `budget_tokens` under the declared estimator. Whole lines are dropped; a
+**Budget.** The result MUST NOT exceed `budget_tokens` under the declared estimator, the same one the brief uses (§6.3). Whole lines are dropped; a
 passage MAY be shortened at a sentence boundary with "…" and keeps its citation. Drop order, first to last:
 second-hop entries beyond 5; passages beyond 3; status suffixes on links; facts and preferences, oldest first;
 decisions beyond the 5 newest; remaining second-hop entries; remaining passages; links; remaining decisions; rules.
@@ -1253,6 +1258,11 @@ servers that advertise it (`"requires"` in the fixture file).
 ---
 
 ## 16. Changelog
+
+- **0.2-draft, bulk and dossier clarifications (2026-12-14):** skipped items can carry `details` (a bulk item over
+  `max` reports `details.matched`); `kinds` and `about` select memories only, `matched` counts the selected records,
+  and ids that match nothing are counted as `not_found` (§5.4.4.1). A dossier's `topic` is `null` when ambiguous
+  (§5.4.6). Found while implementing them in ctxfed.
 
 - **0.2-draft, company brain (2026-12-14):** a space can be the brief's focus (§6.1). `remember.bulk` moves and re-tags many records at once; widening bulk moves form one review group (§5.4.4.1, §8.1). Optional `get_dossier` gathers everything about a topic within a budget, with a bounded second hop and knowledge passages (§5.4.6). Hybrid retrieval: embeddings stay optional; access filtering happens before ranking, and exact matches still win (§6.2.1). A proposed memory never ends a slot occupant (§4.3.2). New companions [`knowledge-library.md`](./knowledge-library.md) and [`skills.md`](./skills.md); `document` and `session` provenance sources (§4.5). Fixtures F22 to F27; OQ-15 and OQ-16.
 
