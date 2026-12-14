@@ -160,9 +160,11 @@ Credentials are never part of the spec's data model as plain text.
 - OAuth refresh tokens MUST be refreshed by the server only; a failed refresh puts the source in `error` (§7.4).
 - **Deleting a source** deletes its credential, and SHOULD revoke it upstream where the upstream has a revocation
   endpoint.
-- **The credential belongs to `owner_user`.** If that person loses write access to the source's space, or deletes
-  their account, the server MUST stop using the credential and put the source in `paused` with
-  `last_run.errors[0].code = "credential_owner_left"`. Another editor can reconnect it with their own credential.
+- **The credential belongs to `owner_user`.** If that person is no longer an `owner` of the source's space (§7.5), or
+  deletes their account, the server MUST stop using the credential and put the source in `paused` with
+  `last_run.errors[0].code = "credential_owner_left"`. Another owner can reconnect it with their own credential.
+- **No key, no credentials.** A server that has no encryption key configured MUST refuse sources that need a
+  credential, rather than store the secret unencrypted.
 
 ## 4. Ingestion
 
@@ -305,15 +307,16 @@ whose hash changed, using the same item ids every time.
 | | |
 |---|---|
 | **Config** | `repo` (`owner/repo`; host defaults to `github.com`), `ref` (default: the default branch), `include` (globs), `exclude` (globs), `max_file_bytes` (default 1 MB). |
-| **Default `include`** | `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `README*`, `CONTRIBUTING*`, `docs/**/*.md`, `**/AGENTS.md`, `**/CLAUDE.md`, `.github/copilot-instructions.md`, `adr/**/*.md`, `doc/adr/**/*.md`. |
+| **Default `include`** | `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `README*`, `CONTRIBUTING*`, `docs/**/*.md`, `**/AGENTS.md`, `**/CLAUDE.md`, `.github/copilot-instructions.md`, `adr/**/*.md`, `doc/adr/**/*.md`, `rfc/**/*.md`, `rfcs/**/*.md`. |
+| **Globs** | Matched against the whole path, case-sensitively: `*` and `?` stay within one path segment, `**` matches any number of segments (none included), so `docs/**/*.md` matches `docs/a.md`. An `exclude` entry without wildcards is an exact path (§11.1). |
 | **Default `exclude`** | `node_modules/**`, `vendor/**`, `**/CHANGELOG*`, generated and lock files. |
 | **Document** | One file at `ref`. |
 | **`item_id`** | The file path. |
 | **`version`** | The blob SHA. |
 | **`url`** | `https://github.com/<owner>/<repo>/blob/<ref>/<path>`. |
 | **`author`** | Not set. Commit authors are not document authors. |
-| **Incremental** | Compare the tree SHA of `ref` with the cursor; if it changed, list the tree and fetch only blobs whose SHA changed. |
-| **Deletion** | A path no longer in the tree is removed. Every run is a full listing of the tree, so deletions are always found. |
+| **Incremental** | Compare the tree SHA of `ref` with the cursor (a conditional request with the previous ETag MAY stand in for it); if it changed, list the tree and fetch only blobs whose SHA changed. When neither the tree nor the config changed, every document is `unchanged`. |
+| **Deletion** | A path no longer in the tree is removed. Every run is a full listing of the tree, so deletions are always found. If the upstream returns an incomplete (truncated) tree, the run is not a full listing: it removes nothing and reports `limit_exceeded`. |
 | **Credential** | None for public repositories. For private ones, a GitHub App installation on that repository with read-only *Contents* and *Metadata*, or a fine-grained token with the same read-only permissions. |
 
 **Agent instruction files are knowledge, not rules.** `AGENTS.md`, `CLAUDE.md` and similar files contain
@@ -324,14 +327,14 @@ apply as rules confirms them as `rule` memories through §9 (where they arrive a
 
 | | |
 |---|---|
-| **Config** | `teams` (keys, e.g. `["ENG"]`; required), `include` (any of `issues`, `projects`, `documents`; default all three), `issue_states` (default: every state except the `canceled` type), `include_comments` (default true), `updated_since` (default: 12 months ago). |
-| **Document** | One issue (title, identifier, state, assignee name, labels, project, cycle, description, comments in time order), one project (name, status, lead name, target date, description, project updates), or one Linear document. |
+| **Config** | `teams` (keys, e.g. `["ENG"]`) and/or `projects` (project ids, slug ids or exact names); at least one of the two is required, and when both are set an item must match both. `include` (any of `issues`, `projects`, `documents`; default all three), `issue_states` (state types; default: every type except `canceled`), `include_comments` (default true), `updated_since` (default: 12 months ago). |
+| **Document** | One issue (title, identifier, state, assignee name, labels, project, cycle, links (attachment titles and URLs), description, comments in time order), one project (name, status, lead name, target date, description, project updates), or one Linear document of a project in scope. |
 | **`item_id`** | The Linear id (UUID). |
 | **`version`** | `updatedAt` of the item; for issues, the later of the issue's and its latest comment's `updatedAt`. |
 | **`url`** | The item's `url` field. |
 | **`author`** | The creator's display name. |
-| **Incremental** | Items with `updatedAt` after the cursor, in pages; the cursor is the largest `updatedAt` processed. |
-| **Deletion** | Items archived, trashed or moved out of the configured teams are removed. A full listing of ids runs at least every 7 days (§7.2) to find deletions the change feed doesn't report. |
+| **Incremental** | Items with `updatedAt` after the cursor, in pages, plus the issues of comments with `updatedAt` after the cursor; the cursor is the largest `updatedAt` processed. |
+| **Deletion** | Items archived, trashed, moved to an excluded state or moved out of the configured teams and projects are removed. A full listing of ids runs at least every 7 days (§7.2) to find deletions the change feed doesn't report. |
 | **Credential** | OAuth with the `read` scope only, or a personal API key of the connecting person. |
 
 ### 6.4 `twenty`: CRM records
@@ -470,8 +473,10 @@ sends explicitly.
 
 ### 7.5 Who can manage sources
 
-- **Add, change, pause or run** a source: an `editor` or `owner` of the space; for `slack`, an `owner`.
-- **Delete** a source: an `owner`, or the person who created it. Deleting a source deletes all its documents (§11.1).
+- **Add, change or delete** a source (its config, schedule or credential): an `owner` of the space. Connecting a
+  source decides what every member can read (§10), so it is an owner's decision, like membership. Deleting a source
+  deletes all its documents (§11.1).
+- **Run now, pause and resume** a source, and read its run reports: an `editor` or `owner` of the space.
 - **Move** a source to another space: an `owner` of both. A move that makes its documents visible to more people
   needs confirmation like any widening move (MCP Spec §4.7.4, §8.1).
 - Sources are managed in the web app or a CLI, never through MCP tools (like membership, MCP Spec §1.2).
@@ -761,7 +766,8 @@ Described in prose (not expressible as fixtures yet):
 
 - **KP1** Chunks are contiguous and complete (§4.3, item 1), and the same text chunks the same way twice.
 - **KP2** A run interrupted midway, then repeated, ends in the same state as one uninterrupted run (§7.2, item 5).
-- **KP3** A source whose credential owner leaves the space goes to `paused` with `credential_owner_left` (§3.4).
+- **KP3** A source whose credential owner is no longer an owner of the space goes to `paused` with
+  `credential_owner_left` (§3.4).
 - **KP4** No credential value appears in any MCP result, web API response, export or log line (§3.4).
 - **KP5** A Slack source never reads a direct message, even when the token could (§6.5).
 
@@ -777,6 +783,12 @@ Described in prose (not expressible as fixtures yet):
 | KQ-6 | A shared, citable "document entity": should important documents also be entities of type `document`, linked to the library document? |
 
 ## 15. Changelog
+
+- **0.1-draft, sources (2026-12-14):** adding, changing and deleting a source is for owners of the space; editors run,
+  pause and resume (§7.5); a credential stops being used when its owner is no longer an owner (§3.4); no encryption
+  key means no credentials (§3.4). GitHub: glob rules, `rfc/` folders in the default `include`, ETags, and a truncated
+  tree is not a full listing (§6.2). Linear: a `projects` filter alongside `teams`, links in issue documents, comment
+  changes mark their issue changed (§6.3).
 
 - **0.1-draft, clarifications (2026-12-14):** `get_document` takes the cited chunk's `hash` (§8.2), since the text
   form of a citation carries none (§5.1); a document citation saved without `hash` gets the current chunk's hash and
