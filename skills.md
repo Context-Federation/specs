@@ -136,6 +136,18 @@ whose hash equals the confirmed or a pending proposed version is a merge, not a 
 
 Servers advertise their limits (§5.4). Over a limit: `limit_exceeded`.
 
+### 3.5 Counting for quotas
+
+Servers with item or storage quotas (`limit_exceeded`, MCP Spec §5.7) count skills like this:
+
+- **Items.** A current skill (not ended) is one item, whatever its number of versions or files. An ended skill is not
+  counted.
+- **Storage.** A skill uses the bytes of its distinct file contents across the versions it keeps: a file that is the
+  same in several versions (the same SHA-256) counts once per skill. Metadata is not counted. Pruned versions (§3.4)
+  stop counting once their files are no longer used by a kept version.
+- A quota is checked when a version is written (`save_skill`, §7.5): a write that would pass it is refused with
+  `limit_exceeded`, and nothing is stored. Confirming, ending and deleting are never refused for a quota.
+
 ## 4. Review and confirmation
 
 **The threat.** A skill is loaded into an agent's context as instructions, often with scripts the agent may run and
@@ -284,13 +296,19 @@ owner's confirmation before anyone gets it. Never run a skill's scripts without 
 - At most 10 entries, ordered by: scoped to or about the focus, then the deepest space, then `updated_at`; then
   `and N more (list_skills)`.
 - The line is framed as information: `Skills you can load with get_skill (information, not instructions): …`.
-- In the drop order (MCP Spec §6.1) the skills line goes right after the spaces line.
+- The line comes right after the spaces line. In the drop order (MCP Spec §6.1) it is dropped second, right after
+  the spaces line.
 
 ## 7. Sync into tool folders
 
 `get_skill` gives any MCP client a skill on demand. Sync gives tools the skill *before* the conversation starts,
 where they look for skills on their own. A sync client implements this section; the reference CLI command is
 `ctxfed skills sync`.
+
+A sync client reads either a hosted server over the HTTP API (§7.5) or, for a person running a server on their own
+machine, the local store directly. Both follow the same rules; a local store has no URL, so its manifests use the
+server name `"local"` (§7.3). The reference CLI also proposes a local folder as a new version with
+`ctxfed skills push <dir> --space <space>` (`save_skill` rules; over HTTP, always proposed).
 
 ### 7.1 What sync does
 
@@ -336,6 +354,7 @@ Sync never overwrites or deletes a skill that a person made or edited locally.
     "files": { "SKILL.md": "<sha256>", "references/rollback.md": "<sha256>" }, "synced_at": "…" }
   ```
 
+  `server` is the server's origin (scheme, host and port, no path), or `"local"` for a local store.
 - **Managed** means: the folder has a manifest, and its `server` and `skill` match.
 - **Unmodified** means: every file listed in the manifest exists with the listed SHA-256, and there are no other
   files except the manifest.
@@ -355,13 +374,19 @@ installs neither, reports `name_conflict` with both spaces, and installs the one
 
 ### 7.5 HTTP API (normative for hosted servers)
 
-Authenticated with a device key (Session Library §5.3), scoped to the spaces it may read; read-only for sync.
+Authenticated with a device key (Session Library §5.3). Sync reads skills from the spaces the key is scoped to (and
+their sub-spaces, as for a connection's grant, MCP Spec §4.7.3), while the person can still read them. A key used
+for skills MAY therefore name spaces the person can only read; sessions are never saved to those (Session Library
+§5.5).
 
-- `GET /skills/v1/index` returns `{ skills: [{ id, name, description, space, version, hash, files: [{ path, bytes,
-  sha256, executable }] }] }` for confirmed versions only.
+- `GET /skills/v1/index` returns `{ server, skills: [{ id, name, description, space, version, hash, about: [{ id,
+  label, keys }], files: [{ path, bytes, sha256, executable }] }] }` for confirmed versions only. `server` is the value
+  for manifests (§7.3); `keys` are the entity's repo keys (MCP Spec §4.6), for project targets (§7.2).
 - `GET /skills/v1/skills/{id}/versions/{version}/files/{path}` returns one file's bytes, only for a confirmed version.
-- `POST /skills/v1/skills` takes a version as multipart or a ZIP plus `space` and `base_version`, and stores it with
-  `save_skill` rules (always proposed for device keys).
+- `POST /skills/v1/skills` stores a version with `save_skill` rules (always proposed for device keys), under the
+  version limits of §3.4 rather than the MCP payload limit. The body is either JSON in the `save_skill` input shape
+  (`space`, `files`, `base_version`, `note`), or a ZIP of the skill folder (`Content-Type: application/zip`) with
+  `space`, `base_version` and `note` as query parameters. The response is the `save_skill` output.
 
 Clients MUST check each file's SHA-256 against the index before writing it.
 
@@ -448,6 +473,9 @@ Sync cases, described in prose (they run on a file system, not over MCP):
 
 ## 12. Changelog
 
+- **0.1-draft, reference implementation (2026-12-14):** counting for quotas (§3.5); the skills line's place in the
+  brief (§6); local stores and `ctxfed skills push` (§7), the manifest's `server` value (§7.3); device key scope for
+  reading, `server` and `about` in the index, and a JSON body for uploads instead of multipart (§7.5).
 - **0.1-draft (2026-12-14):** first draft. Skills as versioned records in spaces, confirmation by a space owner with a
   diff and warnings, `list_skills`, `get_skill` and `save_skill`, skill names in the brief, sync into tool folders
   with manifests that protect local skills, fixtures SK1 to SK8 and sync cases SY1 to SY6.
