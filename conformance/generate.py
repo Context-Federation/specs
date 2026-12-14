@@ -179,7 +179,11 @@ fixtures.append(F("F2", "Grants", ["4.7.3", "8.4"], [
     {"tool": "search", "as": "work_only", "args": {"query": "anniversary dinner"},
      "expect": [A(f"{SC}.results[*].record.id", not_contains="$relationship_note"),
                 A(f"{SC}.hidden.count", gte=1),
-                A("", text_not_contains="Anniversary")]},
+                A("", text_not_contains="Anniversary")],
+     "capture": {"hidden_count": f"{SC}.hidden.count"}},
+    # The count must not depend on the query, or a restricted connection could probe other spaces by keyword.
+    {"tool": "search", "as": "work_only", "args": {"query": "zeppelin hovercraft"},
+     "expect": [A(f"{SC}.hidden.count", equals="$hidden_count")]},
     {"tool": "search", "as": "sarah", "args": {"query": "anniversary dinner"},
      "expect": [A(f"{SC}.results[*].record.id", contains="$relationship_note")]},
 ], connections={"sarah": SARAH_ALL, "work_only": conn("sarah", ["novapay"], default="novapay")}))

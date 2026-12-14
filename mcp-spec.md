@@ -276,6 +276,7 @@ Spaces are how a user organises everything they know, and how they share some of
 - **Writable spaces** = readable spaces where the user is `editor` or `owner`. Every personal space is writable.
 - Every read path (brief, search, `get_entity`, resources) MUST apply this filter.
 - Records filtered out are counted, never listed: "(N items hidden from this connection)".
+- **Hidden counts MUST NOT depend on a query.** `search` reports the same figure as the brief: current memories in spaces the user can read but the connection isn't granted. A count of hidden *matches* would let a connection limited to some spaces probe the others keyword by keyword.
 - **Reads cross spaces by default.** The brief and search draw from *every* readable space, and label each item with its space path, so the agent knows where a piece of context comes from. A `spaces` filter narrows a search; it is never required.
 
 #### 4.7.4 Choosing where to save, and moving
@@ -519,7 +520,7 @@ output: {
     via?: string             // for links: "Payments API depends_on → Ledger"
   }>,
   truncated: boolean,
-  hidden: { count: number }
+  hidden: { count: number }  // not query-dependent (§4.7.3)
 }
 ```
 
@@ -948,6 +949,7 @@ Servers MUST offer each user a full export of what they can read, and a hard del
 - **Coverage.** It covers every space the user can read through the export path, which is not limited by connection grants. Shared-space records are included, so members can take a team's context with them. Owners of a shared space MAY restrict this in a later version (OQ-13).
 - **File name.** `*.cfcontext.json`.
 - **Import.** Importing a bundle MUST be idempotent under §7.3.
+- **Import is a write.** Each imported record MUST pass the checks `remember` applies (§5.4.4, §8.3): kinds, states, sizes, slug and type characters, and the secrets guard. A record that fails is skipped and reported; the rest are imported. Imported rules arrive as `proposed` (§8.1).
 
 ### 11.2 Markdown / OKF (deferred, OQ-5)
 
@@ -971,7 +973,7 @@ Conformance is defined by **fixtures**, not formulas.
 | # | Fixture | Asserts |
 |---|---|---|
 | F1 | Project-scoped rule | Appears in the brief for project P under "In this project"; absent from the briefs for project Q and for no project |
-| F2 | Grants | A memory in `~/relationship` is invisible to a connection granted only `novapay`, and counted in `hidden` |
+| F2 | Grants | A memory in `~/relationship` is invisible to a connection granted only `novapay`, and counted in `hidden`; the count is the same for a query that matches nothing |
 | F3 | Re-import | The same `remember` batch twice yields `merged` entries and no new records |
 | F4 | Ambiguous ref | `about: "Alex"` with two Alexes → item skipped, `candidates` has both, `ok: false` |
 | F5 | Proposed rule | An agent-written rule is absent from the brief's rules, and `pending_review.count` is 1 |
@@ -1054,6 +1056,8 @@ Conformance is defined by **fixtures**, not formulas.
 ---
 
 ## 16. Changelog
+
+- **0.2-draft, hidden counts and import checks (2026-12-14):** `search`'s hidden count no longer depends on the query; it is the brief's figure (§4.7.3, §5.4.2). Bundle import applies `remember`'s checks to every record (§11.1). Fixture F2 checks that two different queries report the same hidden count.
 
 - **0.2-draft, confirmed rules and status framing (2026-12-04):** agents can't end or delete a confirmed rule; a replacement they save waits for confirmation and only then ends the old rule (§8.1). Status and next-step lines in the brief are framed as information (§8.1, §6.1).
 - **0.2-draft, session library (2026-11-24):** sessions move out of `deferred/` into a companion spec, [`session-library.md`](./session-library.md) 0.1-draft: an index of conversations across tools and devices, a transcript format, collection, resume and handoff. Sessions stay out of the brief and `search`; optional MCP capability `sessions`. No change to this spec's normative text.
