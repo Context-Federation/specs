@@ -535,7 +535,8 @@ output: {
   }>,
   truncated: boolean,
   hidden: { count: number },  // not query-dependent (§4.7.3)
-  knowledge_hint?: { count: number }   // passages search_knowledge would find (Knowledge Library §8.4)
+  knowledge_hint?: { count: number },  // passages search_knowledge would find (Knowledge Library §8.4)
+  warnings?: Array<{ code: string, message: string }>   // e.g. "semantic_unavailable" (§6.2.1)
 }
 ```
 
@@ -634,7 +635,9 @@ project) should be one call and one review, not forty.
 - **Selection.** `select` needs `ids`, or `space`, or `query`. All given filters must match (AND). `space` selects
   that space only, or its subtree with `include_sub_spaces: true`. `about` selects memories whose `about` contains the
   resolved entity. `kinds` and `about` select memories only; `record_types` defaults to all three. `query` uses
-  `search` matching (§6.2), not ranking: every record it would return is selected.
+  `search` matching (§6.2), not ranking: every record it would return is selected. Only lexical matching selects:
+  semantic candidates (§6.2.1) never do, because a selection that changes many records must be explainable by the
+  query's words, and a similarity floor is server-relative.
   Only records in **writable** spaces (§4.7.3) are selected; readable records in other spaces are counted under
   `skipped.by_code.forbidden_space`, and `ids` that match no readable record under `skipped.by_code.not_found`.
   Current records only. `matched` counts the selected records.
@@ -909,8 +912,13 @@ The embedding model and its dimensions are implementation-defined.
 6. **Derived data.** Embeddings are derived indexes: they are deleted with their record (§5.4.5), never exported
    (§11), and recomputed when the text changes. Vectors from different models MUST NOT be compared; a model change
    re-embeds everything before semantic retrieval resumes.
-7. **Graceful fallback.** If the embedding service is unavailable, search answers lexically and MAY add a warning;
-   it MUST NOT fail.
+7. **Graceful fallback.** If the embedding service is unavailable (not started yet, out of memory, too slow for the
+   query), search answers lexically and MAY add the warning `{ code: "semantic_unavailable" }` to `warnings`; it
+   MUST NOT fail. The server keeps advertising `"semantic"` while semantic retrieval is configured.
+8. **Not embedded yet.** Records and chunks are embedded in the background. Until one is (just written, or during a
+   backfill or a re-embedding after a model change), it is found lexically only. Writes MUST NOT wait for embedding.
+9. **Search only.** Semantic candidates may rank `search`, `search_knowledge` and, where offered, `get_dossier` results.
+   They never select records for a change (`remember.bulk` with `query`, §5.4.4.1).
 
 *(non-normative)* **Fusion.** Reciprocal rank fusion works well and needs no score calibration: for each candidate,
 `score = Σ w_i / (k + rank_i)` over the lexical and semantic lists, with `k = 60`, `w_lexical = 1.0` and
@@ -1264,7 +1272,7 @@ servers that advertise it (`"requires"` in the fixture file).
   and ids that match nothing are counted as `not_found` (§5.4.4.1). A dossier's `topic` is `null` when ambiguous
   (§5.4.6). Found while implementing them in ctxfed.
 
-- **0.2-draft, company brain (2026-12-14):** a space can be the brief's focus (§6.1). `remember.bulk` moves and re-tags many records at once; widening bulk moves form one review group (§5.4.4.1, §8.1). Optional `get_dossier` gathers everything about a topic within a budget, with a bounded second hop and knowledge passages (§5.4.6). Hybrid retrieval: embeddings stay optional; access filtering happens before ranking, and exact matches still win (§6.2.1). A proposed memory never ends a slot occupant (§4.3.2). New companions [`knowledge-library.md`](./knowledge-library.md) and [`skills.md`](./skills.md); `document` and `session` provenance sources (§4.5). Fixtures F22 to F27; OQ-15 and OQ-16.
+- **0.2-draft, company brain (2026-12-14):** a space can be the brief's focus (§6.1). `remember.bulk` moves and re-tags many records at once; widening bulk moves form one review group (§5.4.4.1, §8.1). Optional `get_dossier` gathers everything about a topic within a budget, with a bounded second hop and knowledge passages (§5.4.6). Hybrid retrieval: embeddings stay optional; access filtering happens before ranking, and exact matches still win; a `semantic_unavailable` warning, background embedding, and bulk selection by words only (§6.2.1, §5.4.2, §5.4.4.1). A proposed memory never ends a slot occupant (§4.3.2). New companions [`knowledge-library.md`](./knowledge-library.md) and [`skills.md`](./skills.md); `document` and `session` provenance sources (§4.5). Fixtures F22 to F27; OQ-15 and OQ-16.
 
 - **0.2-draft, hidden counts and import checks (2026-12-14):** `search`'s hidden count no longer depends on the query; it is the brief's figure (§4.7.3, §5.4.2). Bundle import applies `remember`'s checks to every record (§11.1). Fixture F2 checks that two different queries report the same hidden count.
 
