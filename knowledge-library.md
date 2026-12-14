@@ -258,6 +258,8 @@ A citation points at one chunk:
 ```
 
 - **Text form:** `doc_01J…#c3`. Tools accept it wherever they take a document id (§8.2), and render it in results.
+  The text form carries no hash; a client that holds one (from a memory's `sources[]`, or a search result) passes it
+  to `get_document` as `hash`, so the citation resolves as in §5.2 instead of by anchor only.
 - **In memories,** a citation is a provenance source (MCP Spec §4.5): `remember` items pass it as `source`, with
   `kind: "document"`. MCP Spec §4.5 `sources[]` entries gain the optional fields `chunk`, `hash`, `version` and
   `quote` for this kind.
@@ -534,6 +536,7 @@ output: {
 ```ts
 input: {
   id: string,                // document id, citation "doc_…#c3", or the document's source.url
+  hash?: string,             // with a citation: the cited chunk's hash, so it resolves after a re-sync (§5.2)
   chunks?: string,           // "c3", "c3-c7", "c2,c5"; default: from c1
   around?: number,           // with a citation: chunks of context on each side, default 1
   max_tokens?: number        // upper bound, default 4000, max 20000
@@ -630,7 +633,8 @@ Requirements:
 - **Rules from documents** are proposed like any agent-written rule and need an `owner` of the space (MCP Spec §8.1).
 - **The citation must be readable** by the writer through this connection; otherwise the item is skipped with
   `not_found`. A `hash` that matches no chunk of the current version is accepted with a warning (the agent read an
-  older version).
+  older version). When `hash` is omitted, the server SHOULD store the hash and `version` of the chunk at `chunk` in
+  the current version, so the citation still resolves after a re-sync (§5.2).
 - **Widening.** If the memory's space is visible to people who can't read the cited document's space (for example a
   fact from `novapay/leadership` saved to `novapay`), the review MUST say that the proposal copies content to a wider
   audience, and the confirming person MUST be able to read both spaces.
@@ -774,6 +778,9 @@ Described in prose (not expressible as fixtures yet):
 
 ## 15. Changelog
 
+- **0.1-draft, clarifications (2026-12-14):** `get_document` takes the cited chunk's `hash` (§8.2), since the text
+  form of a citation carries none (§5.1); a document citation saved without `hash` gets the current chunk's hash and
+  version (§9.2).
 - **0.1-draft (2026-12-14):** first draft. Documents, chunks and citations per space; read-only incremental sources
   with profiles for uploads, GitHub, Linear, Twenty, Slack and Google Drive; `search_knowledge` and `get_document`;
   proposals from documents through the review of MCP Spec §8.1; fixtures K1 to K10.
