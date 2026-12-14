@@ -619,6 +619,20 @@ a **proposal** that a person confirms, reusing MCP Spec §8.1.
    Server drafting is opt-in per source, writes as actor `system` with a display `name`, and follows every rule in
    this section. It relaxes the MCP Spec's "no server-side extraction" non-goal (§1.2 there) for this case only.
 
+Server drafting (item 2) additionally:
+
+- **Reads only what changed.** It drafts from the documents a run reports as `added` or `updated` (§7.3), and only
+  from passages its writer can read. Each proposal cites the chunk it came from (§9.2).
+- **Drafts each version once.** The server SHOULD remember which document versions (document id and content `hash`)
+  it has drafted from, and skip them, so a repeated run or a re-sync of the same version costs nothing and proposes
+  nothing new.
+- **Writes on behalf of a person.** It writes with the rights of an owner of the source's space (normally the person
+  who connected the source), so access and the always-proposed rule apply exactly as for that person's agent. Its
+  proposals are reviewed like any other.
+- **Is bounded.** Servers SHOULD cap the documents and proposals per run and per day, run drafting in the background
+  (never inside the sync run), and keep at most one drafting job running at a time per space. Work left over is
+  picked up by a later run; nothing is lost, since the documents stay in the library.
+
 ### 9.2 What a proposal is
 
 A proposal is an ordinary `remember` write (MCP Spec §5.4.4) whose item has a document citation as `source`:
@@ -669,7 +683,8 @@ Requirements:
   proposal and offer "keep the existing memory and add this citation to it".
 - **Rejected stays rejected.** When a person rejects a proposal, the server SHOULD remember the normalised text, space
   and cited document, and skip an identical later proposal with code `conflict` and
-  `details.reason = "previously_rejected"`.
+  `details.reason = "previously_rejected"`. Keeping the existing memory and adding the citation to it (above) counts
+  as rejecting the proposal for this purpose.
 - **Drafters search first.** The prompt (§8.3) and server drafting MUST check existing memories with `search` before
   proposing, and SHOULD propose a `supersedes` replacement instead of a new memory when a document shows that a
   confirmed memory changed.
@@ -677,8 +692,12 @@ Requirements:
 ### 9.5 Review
 
 - Proposals appear in the review page of MCP Spec §8.1, **grouped by document**, with the cited passage beside each
-  item and a link to the source. "Confirm all from this document" MAY be offered for non-rule kinds; rules are
-  confirmed one by one.
+  item and a link to the source. When the cited passage has changed or gone since the proposal was drafted (§5.2), the
+  review says so. "Confirm all from this document" MAY be offered for non-rule kinds; rules are confirmed one by one.
+  "Reject all from this document" MAY be offered for every kind.
+- **Edit before confirming.** The review SHOULD let the person change a proposal's text and `detail` before
+  confirming it. The confirmed memory keeps its citation, and `confirmed_by` records the person, as for any
+  confirmation; the edit is the person's own write, so it runs the secrets guard (MCP Spec §8.3) and the limits.
 - `propose` on a source: `off` (no proposals from this source; the prompt skips it), `manual` (only when a person or
   their agent asks; the default), `on_change` (server drafting after each run that added or changed documents, when
   `server_proposals` is true). Server drafting SHOULD cap proposals per document version (default 20).
@@ -745,7 +764,7 @@ recreated by reconnecting the source.
 
 ## 13. Conformance
 
-Fixtures K1 to K10 in [`conformance/fixtures/knowledge`](./conformance/fixtures/knowledge) apply to servers that
+Fixtures K1 to K13 in [`conformance/fixtures/knowledge`](./conformance/fixtures/knowledge) apply to servers that
 advertise the `knowledge` capability. They use the `ingest` step and the `documents` and `sources` seed extras
 described in [`conformance/README.md`](./conformance/README.md).
 
@@ -761,6 +780,9 @@ described in [`conformance/README.md`](./conformance/README.md).
 | K8 | Proposal from a document | An agent's `decision` citing a document is `proposed` although decisions auto-confirm; after an owner confirms it, search shows it confirmed |
 | K9 | Proposed status keeps the slot | A proposed `status` citing a document doesn't end the current status; the brief keeps the old one until it is confirmed |
 | K10 | Full listing | A full listing that omits an item removes its document |
+| K11 | Proposing twice | The same proposal saved again merges into the waiting one: nothing new is created |
+| K12 | Proposal of a known fact | A proposal whose text matches a confirmed memory merges into it, adds the citation and keeps it confirmed |
+| K13 | Rejected stays rejected | After a person rejects a proposal, the same proposal from the same document is skipped with `conflict` and `previously_rejected` |
 
 Described in prose (not expressible as fixtures yet):
 
@@ -783,6 +805,12 @@ Described in prose (not expressible as fixtures yet):
 | KQ-6 | A shared, citable "document entity": should important documents also be entities of type `document`, linked to the library document? |
 
 ## 15. Changelog
+
+- **0.1-draft, proposals (2026-12-14):** server drafting reads only added and updated documents, drafts each
+  version once, writes with the rights of an owner of the space and is bounded per run and per day, one job at a time
+  per space (§9.1); keeping an existing memory instead of a proposal counts as a rejection (§9.4); the review says when
+  a cited passage changed, may reject all from a document, and lets the person edit a proposal before confirming it
+  (§9.5); fixtures K11 to K13 and a `reject` step in the conformance runner.
 
 - **0.1-draft, sources (2026-12-14):** adding, changing and deleting a source is for owners of the space; editors run,
   pause and resume (§7.5); a credential stops being used when its owner is no longer an owner (§3.4); no encryption

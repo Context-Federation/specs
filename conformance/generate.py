@@ -525,7 +525,7 @@ fixtures.append(F("F27", "Hybrid access", ["6.2.1", "4.7.3", "8.4"], [
                                  about=("alex_kim",))], "ids": {"series_b": SERIES_B}},
    notes="Rob reads novapay but is not a member of the restricted novapay/leadership. With or without embeddings, neither the results nor the counts may depend on that memory."))
 
-# ---------------------------------------------------------------- knowledge library (K1–K10)
+# ---------------------------------------------------------------- knowledge library (K1–K13)
 kfix = []
 def K(id_, title, spec, steps, connections=None, seed_extra=None, notes=None):
     f = F(id_, title, [f"KL {x}" for x in spec], steps, connections, True, seed_extra, notes)
@@ -652,6 +652,35 @@ K("K9", "Proposed status keeps the slot", ["9.3"], [
     {"tool": "get_context_brief", "as": "sarah", "args": {"focus": "mobile-app"},
      "expect": [A(FOCUS_IDS, contains="$new_status"), A(FOCUS_IDS, not_contains="$mobile_status")]},
 ], KC, K_SEED)
+
+K("K11", "Proposing twice", ["9.4"], [
+    ingest([item()]),
+    {"tool": "remember", "as": "sarah", "args": {"memories": [DEP_MEM]},
+     "capture": {"dep": f"{SC}.created[0].id"}, "expect": [R("created[0].state", equals="proposed")]},
+    {"tool": "remember", "as": "sarah", "args": {"memories": [DEP_MEM]},
+     "expect": [R("created", length=0), R("merged[0].id", equals="$dep")]},
+], KC, K_SEED, notes="Running a proposal pass twice creates nothing new: an exact duplicate merges, also into a proposed memory.")
+
+K("K12", "Proposal of a known fact", ["9.4"], [
+    ingest([item()]),
+    {"tool": "remember", "as": "sarah", "args": {"memories": [{k: v for k, v in DEP_MEM.items() if k != "source"}]},
+     "capture": {"known": f"{SC}.created[0].id"}, "expect": [R("created[0].state", equals="confirmed")]},
+    {"tool": "remember", "as": "sarah", "args": {"memories": [DEP_MEM]},
+     "expect": [R("created", length=0), R("merged[0].id", equals="$known")]},
+    {"tool": "get_entity", "as": "sarah", "args": {"ref": "expense-api"},
+     "expect": [R("memories[id=$known].state", equals="confirmed"),
+                R("memories[id=$known].provenance.sources[*].id", contains="$doc")]},
+], KC, K_SEED, notes="Confirming that a known fact has a source needs no review.")
+
+K("K13", "Rejected stays rejected", ["9.4"], [
+    ingest([item()]),
+    {"tool": "remember", "as": "sarah", "args": {"memories": [DEP_MEM]},
+     "capture": {"dep": f"{SC}.created[0].id"}, "expect": [R("created[0].state", equals="proposed")]},
+    {"reject": "$dep", "by": "bob", "expect_ok": True},
+    {"tool": "remember", "as": "sarah", "args": {"memories": [DEP_MEM]},
+     "expect": [R("created", length=0), R("skipped[0].code", equals="conflict"),
+                R("skipped[0].details.reason", equals="previously_rejected")]},
+], KC, K_SEED, notes="SHOULD in the spec; required here because a review that keeps re-proposing what a person rejected wears them out.")
 
 K("K10", "Full listing", ["7.2"], [
     ingest([item(), item(item_id="old-notes", title="Old notes", text="# Old notes\n\nThe old CI ran on Jenkins.\n")],
