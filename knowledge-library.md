@@ -645,6 +645,13 @@ Server drafting (item 2) additionally:
   (never inside the sync run), and keep at most one drafting job running at a time per space. Work left over is
   picked up by a later run; nothing is lost, since the documents stay in the library.
 
+**Drafting on request.** A server that drafts MAY also let a person ask for drafts now ("Draft now"), from one source's
+documents or from one document, whatever the source's schedule. Only editors and owners of the source's space may
+ask, never for a source set to `propose: "off"`, and the request follows every rule above: the same writer, the same
+caps (a request over today's cap waits for a later job), and each version drafted once, so asking again for a version
+already drafted from proposes nothing new. The server SHOULD tell the person how many documents it will draft from.
+This is a web or API action of the server, not an MCP tool; an agent drafts on request with `propose_from_knowledge`.
+
 ### 9.2 What a proposal is
 
 A proposal is an ordinary `remember` write (MCP Spec §5.4.4) whose item has a document citation as `source`:
@@ -715,7 +722,12 @@ Requirements:
   `server_proposals` is true). Server drafting SHOULD cap proposals per document version (default 20).
 - **Freshness.** When a document cited by a *confirmed* memory changes so that the citation becomes `changed` or
   `deleted` (§5.2), the memory is listed as "source changed" in `review_memories` (MCP Spec §5.6) and the space
-  overview. It is never ended automatically.
+  overview. It is never ended or changed automatically. The listing SHOULD show what the memory quoted and the
+  closest passage now (§5.2), with a link to that passage, to people who can read the document. A person who can
+  write in the memory's space then either ends the memory, saves a new version with `supersedes`, or marks it
+  **still true**: its citation then points at the current passage (`chunk`, `hash` and `version` of the current
+  version; a `quote` that no longer matches is dropped), and a citation of a deleted document is removed. Only that
+  person's action changes the memory.
 
 ## 10. Access
 
@@ -818,6 +830,10 @@ Described in prose (not expressible as fixtures yet):
 | KQ-6 | A shared, citable "document entity": should important documents also be entities of type `document`, linked to the library document? |
 
 ## 15. Changelog
+
+- **0.1-draft, draft now and freshness (2026-12-17):** a server that drafts MAY draft on a person's request, from a
+  source or one document, under the same rules and caps (§9.1). "Source changed" shows the closest passage now with
+  a link to it, and "still true" re-points the citation; nothing changes without a person (§9.5).
 
 - **0.1-draft, Twenty and PDF (2026-12-17):** the `twenty` profile writes one document per company, with its people
   (names and job titles only), opportunities, notes and tasks; its version is a hash of the rendered document; hosts
