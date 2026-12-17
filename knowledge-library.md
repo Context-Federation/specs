@@ -178,9 +178,9 @@ same text.
 |---|---|
 | `text/markdown`, `text/plain` | As is, after the rules above. |
 | `text/html` | Converted to Markdown: headings, lists, tables, links and code blocks kept; scripts, styles and navigation dropped. |
-| `application/pdf` | The text layer, page by page, each page break as a blank line. Servers MAY run OCR on pages without a text layer; they MUST NOT fail the document when they don't (the page is skipped and counted in `extensions["dev.contextfederation/pdf_pages_without_text"]`). |
+| `application/pdf` | The text layer, page by page, each page break as a blank line. Servers MAY run OCR on pages without a text layer; they MUST NOT fail the document when they don't (the page is skipped and counted in `extensions["dev.contextfederation/pdf_pages_without_text"]`). A PDF with no text layer on any page (a scan) MAY be refused with `conversion_failed` and a message saying it needs text recognition first. Servers SHOULD keep page numbers (§4.3, item 4). |
 | Google Docs | The upstream's Markdown export where the API offers one, else its HTML export converted as above. |
-| Office documents (`.docx`, `.pptx`) | MAY be supported; converted to Markdown with headings kept. |
+| Office documents (`.docx`, `.pptx`) | MAY be supported; converted to Markdown with headings kept. A server that doesn't convert them refuses them with `unsupported` and says which formats it reads. |
 | Structured records (issues, CRM records, chat threads) | Rendered to Markdown by the profile (§6): a title line, a fixed field list, then the body and comments in time order. |
 
 Invisible formatting characters (zero-width characters, bidirectional overrides, Unicode tag characters U+E0000 to
@@ -220,7 +220,8 @@ A document's normalised text is split into **chunks**:
      "heading_path": ["Deployment runbook", "Rollback"],   // the headings above it, outermost first
      "start": 1840, "end": 2610,             // code point offsets into the normalised text
      "hash": "sha256:4be0a1c9d2e3f405",      // §4.3.5
-     "tokens": 193                           // estimate under the declared estimator
+     "tokens": 193,                          // estimate under the declared estimator
+     "page": 4                               // optional: paged originals only (§4.3.7)
    }
    ```
 
@@ -229,6 +230,11 @@ A document's normalised text is split into **chunks**:
    versions (§5.2).
 6. **Deterministic.** The same normalised text MUST produce the same chunks on the same server version. Different
    servers MAY chunk differently; citations carry the hash so they still resolve after a re-chunk (§5.2).
+7. **Pages.** For an original with pages (a PDF), servers SHOULD give each chunk `page`: the number, from 1, of the
+   original's page on which the chunk's text starts (pages without text keep their number, so `page` matches what a
+   PDF reader shows). Chunks don't break at page ends, so a chunk MAY run onto later pages. `page` is not part of the
+   anchor: citations stay `doc_…#c3`, and tools show the page beside the anchor (`c3, p. 4`) so a person can find the
+   passage in the original.
 
 ### 4.4 Size limits
 
@@ -291,7 +297,7 @@ Every profile follows the generic model in §7. This section fixes, per profile:
 | | |
 |---|---|
 | **Config** | `{}`; every space has at most one upload source, created on first upload. |
-| **Document** | One uploaded file: Markdown, plain text, HTML or PDF (Office files MAY). |
+| **Document** | One uploaded file: Markdown, plain text, HTML or PDF (Office files MAY). HTML is converted without running scripts or fetching anything it links to. |
 | **`item_id`** | The file name, or the relative path for a folder import (`runbooks/deploy.md`). Uploading the same `item_id` again is a new version. |
 | **`version`** | The SHA-256 of the original. Re-uploading identical bytes is `unchanged`. |
 | **`url`** | None. |
@@ -339,18 +345,24 @@ apply as rules confirms them as `rule` memories through §9 (where they arrive a
 
 ### 6.4 `twenty`: CRM records
 
+[Twenty](https://twenty.com) is an open source CRM, hosted by Twenty or self-hosted. Its records are short and
+linked: an opportunity or a call note says little without its company. So the profile writes **one document per
+company**, with the company's people, opportunities, notes and tasks in it, which is what an agent asks about ("where
+are we with Acme?") and what retrieval finds best.
+
 | | |
 |---|---|
-| **Config** | `base_url` (the workspace's URL), `objects` (default `["company", "opportunity", "note", "task"]`), `fields` (per object, optional allow-list), `include_people` (default **false**). |
-| **Document** | One record rendered to Markdown: its label, a field list (select values as their labels), and its attached notes and tasks in time order. Custom objects MAY be added to `objects`. |
-| **`item_id`** | `<object>:<record id>`. |
-| **`version`** | `updatedAt`. |
-| **`url`** | The record's page in the workspace, `<base_url>/object/<object>/<id>`. |
+| **Config** | `base_url` (the workspace's URL, e.g. `https://crm.example.com`, or `https://api.twenty.com` for Twenty's cloud), `objects` (any of `company`, `person`, `opportunity`, `note`, `task`; default all five; `company` is required), `fields` (per object, optional: extra fields to render, by API name, e.g. `{ "company": ["tier"] }`). Leaving out `person` leaves people out entirely, points of contact included. |
+| **Document** | One company: its name and fields (domain, employees, city and country, ideal customer profile, annual recurring revenue), then `## People` (name and job title), `## Opportunities` (name, stage, amount, close date, point of contact), `## Notes` and `## Tasks` (title, date, status and due date for tasks, then the body), in time order, each saying which opportunity or person it is about. Opportunities without a company, and notes and tasks linked to no company (directly or through one of its people or opportunities), are documents of their own. People without a company are not imported. Select values are rendered as their labels. |
+| **`item_id`** | `company:<id>`, or `opportunity:<id>`, `note:<id>`, `task:<id>` for the documents of their own. |
+| **`version`** | `sha256:` and the first 16 hex characters of the SHA-256 of the rendered document, so a change to any record in it (or a note linked or unlinked) is a new version. |
+| **`url`** | The record's page in the workspace, `<app_url>/object/<object>/<id>`, where `<app_url>` is `base_url`, or `https://app.twenty.com` for `https://api.twenty.com`. |
 | **`author`** | Not set. |
-| **Incremental** | Records with `updatedAt` after the cursor, per object. |
-| **Deletion** | Records soft-deleted upstream (`deletedAt` set) are removed; a full listing of ids at least every 7 days. |
-| **Credential** | An API key. Twenty API keys act with a role: the setup UI MUST ask for a key whose role is read-only. |
-| **Personal data** | `person` records and email and phone fields are personal data. They are off unless `include_people` is true; even then, email addresses and phone numbers MUST NOT be rendered into documents (§3.3). |
+| **Incremental** | For each object in `objects`, records with `updatedAt` after the cursor, in pages (the REST API, `GET /rest/<objects>?filter=updatedAt[gt]:"…"&order_by=updatedAt[AscNullsFirst]`), plus records soft-deleted after it (`deletedAt[gt]:"…"`), and the note and task links changed after it. Each changed record marks the documents it belongs to; only those are fetched again and rendered. The cursor is the largest `updatedAt` or `deletedAt` processed. |
+| **Deletion** | Documents of companies, opportunities, notes and tasks soft-deleted upstream are removed. A full listing of every record in scope runs at least daily and removes what it doesn't return, including records deleted for good. |
+| **Credential** | A Twenty API key (Settings, APIs & Webhooks), sent as `Authorization: Bearer <key>`. Twenty API keys act with a role: the setup UI MUST ask for a key whose role can only read. |
+| **Personal data** | People are personal data. Only their name and job title are rendered, and the point of contact of an opportunity by name only; none of it when `person` is not in `objects`. Email addresses, phone numbers, LinkedIn and X links, cities and avatars of people MUST NOT be rendered into documents (§3.3), even when listed in `fields`. Text a person wrote in a note is kept as written. |
+| **Hosts** | `base_url` is chosen by a person, so a hosted server MUST refuse hosts that resolve to private, loopback or link-local addresses (cloud metadata), and MUST NOT follow redirects; a self-hosted server MAY allow private hosts by configuration. |
 
 ### 6.5 `slack`: selected channels (off by default)
 
@@ -513,7 +525,7 @@ output: {
     document: { id: string, title: string, space: string, mime: string,
                 source: { id: string, kind: string, url?: string, fetched_at: string, updated_at_source?: string },
                 author?: { name: string } },
-    chunk: { anchor: string, heading_path: string[], text: string, hash: string },
+    chunk: { anchor: string, heading_path: string[], text: string, hash: string, page?: number },   // page: §4.3.7
     score: number            // server-relative, only for ordering
   }>,
   documents?: Array<{        // list mode: newest updated_at_source (else fetched_at) first
@@ -548,7 +560,7 @@ input: {
 }
 output: {
   document: { /* §3.2 without privacy.kinds */ },
-  chunks: Array<{ anchor: string, heading_path: string[], text: string, hash: string }>,
+  chunks: Array<{ anchor: string, heading_path: string[], text: string, hash: string, page?: number }>,
   citation_status?: "current" | "moved" | "changed" | "deleted",   // when id was a citation (§5.2)
   outline?: Array<{ anchor: string, heading_path: string[] }>,     // when not every chunk was returned
   next_chunk: string | null,
@@ -764,7 +776,7 @@ recreated by reconnecting the source.
 
 ## 13. Conformance
 
-Fixtures K1 to K13 in [`conformance/fixtures/knowledge`](./conformance/fixtures/knowledge) apply to servers that
+Fixtures K1 to K14 in [`conformance/fixtures/knowledge`](./conformance/fixtures/knowledge) apply to servers that
 advertise the `knowledge` capability. They use the `ingest` step and the `documents` and `sources` seed extras
 described in [`conformance/README.md`](./conformance/README.md).
 
@@ -783,6 +795,7 @@ described in [`conformance/README.md`](./conformance/README.md).
 | K11 | Proposing twice | The same proposal saved again merges into the waiting one: nothing new is created |
 | K12 | Proposal of a known fact | A proposal whose text matches a confirmed memory merges into it, adds the citation and keeps it confirmed |
 | K13 | Rejected stays rejected | After a person rejects a proposal, the same proposal from the same document is skipped with `conflict` and `previously_rejected` |
+| K14 | Page numbers | A chunk of a paged original carries the page it starts on, counting pages without text; search and `get_document` return it *(optional: SHOULD in §4.3.7)* |
 
 Described in prose (not expressible as fixtures yet):
 
@@ -805,6 +818,12 @@ Described in prose (not expressible as fixtures yet):
 | KQ-6 | A shared, citable "document entity": should important documents also be entities of type `document`, linked to the library document? |
 
 ## 15. Changelog
+
+- **0.1-draft, Twenty and PDF (2026-12-17):** the `twenty` profile writes one document per company, with its people
+  (names and job titles only), opportunities, notes and tasks; its version is a hash of the rendered document; hosts
+  chosen by a person must be public on hosted servers (§6.4). Chunks of a PDF carry the page they start on, shown
+  beside the anchor (§4.3.7, §8.1, §8.2); a PDF with no text layer at all MAY be refused; Office files that aren't
+  converted are refused with `unsupported` (§4.1). Fixture K14 and `pages` for `ingest` items.
 
 - **0.1-draft, proposals (2026-12-14):** server drafting reads only added and updated documents, drafts each
   version once, writes with the rights of an owner of the space and is bounded per run and per day, one job at a time

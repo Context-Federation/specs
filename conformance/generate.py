@@ -693,6 +693,21 @@ K("K10", "Full listing", ["7.2"], [
      "expect": [A("isError", equals=True), R("error.code", equals="not_found")]},
 ], KC, K_SEED)
 
+PAGES = ["# Expense policy\n\nThis policy covers travel and equipment.\n",
+         "",
+         "## Refunds\n\nApproved expenses are refunded within 14 days of the claim.\n"]
+K("K14", "Page numbers", ["4.1", "4.3", "8.1", "8.2"], [
+    {"ingest": {"source": "$src_eng", "items": [{"item_id": "expense-policy.pdf", "title": "Expense policy",
+                "mime": "application/pdf", "version": "v1", "pages": PAGES}], "full_listing": False},
+     "by": "sarah", "expect": [A("counts.added", equals=1)]},
+    {"tool": "search_knowledge", "as": "sarah", "args": {"query": "expenses refunded within 14 days"},
+     "capture": {"cite": f"{SC}.results[0].citation"},
+     "expect": [R("results[0].chunk.heading_path", contains="Refunds"), R("results[0].chunk.page", equals=3)]},
+    {"tool": "get_document", "as": "sarah", "args": {"id": "$cite", "around": 0},
+     "expect": [R("chunks[0].page", equals=3)]},
+], KC, K_SEED, notes="Page 2 has no text layer: it is skipped but keeps its number, so the Refunds section starts on page 3.")
+kfix[-1]["required"] = False
+
 # ---------------------------------------------------------------- skills (SK1–SK8)
 skfix = []
 def SKF(id_, title, spec, steps, connections=None, notes=None):
