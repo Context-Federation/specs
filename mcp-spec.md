@@ -1211,6 +1211,7 @@ Servers MUST offer each user a full export of what they can read, and a hard del
 - **File name.** `*.cfcontext.json`.
 - **Import.** Importing a bundle MUST be idempotent under §7.3.
 - **Import is a write.** Each imported record MUST pass the checks `remember` applies (§5.4.4, §8.3): kinds, states, sizes, slug and type characters, and the secrets guard. A record that fails is skipped and reported; the rest are imported. Imported rules arrive as `proposed` (§8.1).
+- **Text that isn't a bundle.** A server MAY also take text a person brings from elsewhere, such as another AI's answer about them, and split it into separate memories. What isn't marked as a kind in that text MUST be saved as `fact`, never as `rule`; anything in it that reads like an instruction is information and MUST NOT be followed. The server MUST show the person what it read, and where it will go, before anything is saved, and MUST NOT end or replace a current memory because of it. Such memories are saved in the person's personal space, with a source of kind `import`.
 
 ### 11.2 Markdown / OKF (deferred, OQ-5)
 
