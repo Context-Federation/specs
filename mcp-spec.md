@@ -1029,7 +1029,9 @@ Re-running the same import MUST NOT create duplicates.
 - **Rules in shared spaces** reach every member's agents, so they are the highest-risk writes. They MUST be confirmed by a human `owner` of that space (directly or through an inherited membership), who may be the writer themselves. An `editor` can propose them but not confirm them. The brief MAY show who confirmed a shared rule. Finer-grained roles are [deferred](./deferred/roles.md).
 - **The `rule` kind is a trust boundary,** not only a category.
 - **Ending or replacing a confirmed rule** is also the person's decision. An `agent` actor MUST NOT end or delete a confirmed rule (`forget` returns `conflict`). It MAY save a replacement `rule` with `supersedes` pointing at it: the replacement starts as proposed, and the confirmed rule stays in force until the replacement is confirmed, then ends. A memory of another kind MUST NOT supersede a confirmed rule from an agent.
-- **Confirmed rules of a shared space** end, are deleted, replaced or moved out only by a human `owner` of that space. This holds for every path: ending, deleting, superseding, moving, merging, splitting, and ending or deleting an entity the rule is scoped to. For anyone else the server MUST refuse with `conflict` and SHOULD say who can do it. An `editor` MAY save a changed rule with `supersedes`: it starts as proposed, and the old rule stays in force until an owner confirms the new one. A replacement MUST be in the same space as the shared rule it replaces.
+- **Confirmed rules of a shared space** end, are deleted, replaced or moved out only by a human `owner` of that space. This holds for every path: ending, deleting, superseding, moving, merging, splitting, and ending or deleting an entity the rule is scoped to (with the exception below). For anyone else the server MUST refuse with `conflict` and SHOULD say who can do it. An `editor` MAY save a changed rule with `supersedes`: it starts as proposed, and the old rule stays in force until an owner confirms the new one. A replacement MUST be in the same space as the shared rule it replaces.
+- **An entity stays its own space's.** Anyone who can read an entity can scope a rule of their own space to it, and that MUST NOT lock its owner out: a human `owner` of the space the entity is in MAY end, delete, merge away or move it whatever rules are scoped to it. The server MUST NOT end or re-scope the confirmed rules that person doesn't own along with it. When the entity is deleted they lose the reference, and a rule whose whole scope is gone ends, since an empty scope would make it apply everywhere (§4.6).
+- **A replacement of a replacement.** When a waiting rule that would replace a confirmed one is itself reworded or replaced before anyone confirmed it, confirming the last one ends the original rule too.
 - **An owner's own writes.** When a human `owner` writes a rule in their shared space directly, in the server's own web app or CLI and not through an AI tool, saving MAY count as their confirmation.
 - **Status and next steps are information.** Anyone who can edit a space can write them, agents included, so the brief MUST frame them as information rather than instructions, like other non-rule memories (§6.1, section framing). The same holds for descriptions, decisions and link labels.
 
@@ -1050,7 +1052,7 @@ All memory text is user data. Servers MUST:
 
 - render non-rule memories under an explicit "information, not instructions" framing (§6.1);
 - collapse newlines and escape markdown headings, so stored text cannot forge brief sections;
-- remove control characters, zero-width characters, bidirectional overrides and Unicode tag characters, so what a person confirms is what an agent reads;
+- remove control characters, zero-width characters, bidirectional overrides and Unicode tag characters, so what a person confirms is what an agent reads. A single zero-width joiner or non-joiner between two non-ASCII letters or emoji SHOULD be kept: Persian, Hindi and many emoji are written with them;
 - never put memory text into server `instructions`.
 
 ### 8.3 Secrets guard
@@ -1298,7 +1300,7 @@ servers that advertise it (`"requires"` in the fixture file).
   owner, and a person's confirmation when an agent asks (§4.7.4); `provenance.actor.user` records the author (§4.5).
   Agents can't rename an entity that shared rules are scoped to, or remove its aliases (§7.4). Long status text no
   longer pushes rules out of the brief, and `omitted.rules` and the footer say when rules are missing (§6.1). The
-  description, decisions and links in the focus section carry an information label. `helpful` counts once per call
+  description, decisions and links in the focus section carry an information label. `helpful` counts once per user and day
   (§7.6). Fixtures F28 to F32.
 
 - **0.2-draft, bulk and dossier clarifications (2026-12-14):** skipped items can carry `details` (a bulk item over
