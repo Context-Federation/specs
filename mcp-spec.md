@@ -1062,6 +1062,7 @@ Re-running the same import MUST NOT create duplicates.
   - Rules are answered one at a time. The page MUST NOT offer to accept several rules at once.
   - The person who accepted a memory MAY take that back while nothing about it changed since ("undo"): it is `proposed` again, and what it had ended is current again, with the end date it had before.
   - A waiting move is void once its record has ended, was replaced or was deleted. The server MUST NOT carry it out, also as part of a group.
+  - A server MAY tell the person who suggested something, once, who accepted or dismissed it, with the words they suggested. It MUST NOT when they can't read that space any more, and it MUST NOT say so over MCP.
 - **A move made by hand.** In the server's own web app, a signed-in person who moves records MAY confirm the move with the same click. The server then proposes and confirms it in one request, with the same checks and the same record of who confirmed as in the review. This counts as a confirmation only when all of these hold:
   - Before the click, the page showed who would see the records in the new space, pending invitations to that space included, and which of the records are rules and what happens to them.
   - What others would read with a record that the page's lists don't show (a longer `detail`, attributes, the notes and links of its sources) could be read there before the click.
@@ -1078,6 +1079,7 @@ Re-running the same import MUST NOT create duplicates.
   - When such a proposal is shown for review, the page SHOULD say that the same words were in force before, and when they ended.
   - A rule that was scoped to things that have all ended or were deleted MUST NOT be brought back: it would apply nowhere, or everywhere (§4.6). When it would be scoped to something else than the version it replaces, the page MUST say to what.
   - The click is bound to what the page showed, in the same way as an answer in the review. If something newer took its place meanwhile, the server MUST change nothing.
+  - One click MAY take back several memories that the same person ended by hand together, or a duplicate that ended because they kept the other one. It brings back only what that person ended there, only where nothing above asks for another answer, and says how many came back.
   - Deleting is final. A deleted memory can't be brought back, and the page MUST say so before it deletes one.
   - It MUST NOT be possible over MCP or with a tool's credentials.
 - **Owner-authored writes.** Writes from a connection the owner has marked "trusted for rules" at consent time, such as a local CLI.
@@ -1341,6 +1343,8 @@ servers that advertise it (`"requires"` in the fixture file).
 
 ## 16. Changelog
 
+- **0.2-draft, answers and several at once (2026-12-22):** whoever suggested something may be told once what became of it,
+  while they can read that space, and one click may take back several memories ended together (§8.1). Nothing changes over MCP.
 - **0.2-draft, a space by its name (2026-12-22):** a focus also finds a space by its name or short name, whatever its
   case, spacing and punctuation (§6.1). Before, "NovaPay" missed the space `novapay`, and its rules with it. Fixture F35.
 - **0.2-draft, bringing a memory back (2026-12-22):** a signed-in person can bring back a memory that ended, or make an
