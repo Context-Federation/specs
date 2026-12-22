@@ -2,7 +2,7 @@
 
 **Spec version:** 0.1-draft (living document)
 **Status:** Draft. Breaking changes are expected until 1.0.
-**Last updated:** 2026-11-24
+**Last updated:** 2026-12-22
 **Companion to:** [`mcp-spec.md`](./mcp-spec.md) 0.2-draft. Terms, spaces, access and auth come from there.
 **Replaces:** the unpublished 0.1 session format. Threads, forks and content blocks are carried over in simpler form.
 **Licence:** [CC BY 4.0](./LICENSE).
@@ -264,7 +264,10 @@ may write, revocable). Body:
 - **Response:** `{ results: [...] }`, one per session: `{ tool, native_id, id, cursor, space, accepted, skipped_reason? }`. `cursor` is the last entry id the
   server holds; the collector sends only entries after it next time.
 - **Limits:** at most 50 sessions and 10 MB per request; the server answers `413` with the limit.
-- **Space:** chosen by the server with §5.5 unless the device key pins one.
+- **Space:** chosen by the server with §5.5 unless the device key pins one. That is for a new session. One the server
+  has already stays in its space, and gets new entries, a new index entry or an archive only while that space is one
+  the device key may write (for an import, one the person may write). Otherwise the server MUST add nothing and say why
+  in `skipped_reason`: after somebody left a space, what they say next is not for its members.
 - **Secrets:** the server MUST run the MCP Spec §8.3 secrets guard over text parts and replace hits (§8.2), even
   though collectors redact first.
 - **Native archives** *(reference server)*: `PUT /library/v1/sessions/{id}/archive` with the file gzipped;
@@ -404,6 +407,8 @@ Optional capability `sessions` (advertised as in MCP Spec §5.2). Tools:
 - Deleting a session deletes its index entry, transcript, native archive and any search index built from them.
   Memories citing it keep a dangling source reference (shown as "deleted session").
 - Deleting an account deletes its sessions (MCP Spec §11).
+- Deleting a shared space doesn't delete the sessions in it: each moves to the personal space of the person whose
+  session it is. The server MUST say so before the space is deleted.
 
 ## 9. Per-tool reference *(non-normative; checked 2026-11-24)*
 
@@ -462,6 +467,8 @@ Agent Trace `conversations[].url`.
 
 ## 13. Changelog
 
+- **0.1-draft, sessions and lost spaces (2026-12-22):** a session gets nothing new while its space is not one the key or
+  the person may write (§5.3), and sessions of a deleted space go to their person's personal space (§8.3).
 - **0.1-draft, lost spaces (2026-12-22):** a device key loses a space for good when its person loses access to it (§5.2).
 
 - **0.1-draft, reference implementation (2026-11-29):** ctxfed implements §3–§8 (without path rules, §5.5 step 2) for Claude Code, Codex and Gemini CLI plus ChatGPT and Claude exports. Sync endpoint named `/library/v1/sync` with `cfd_` device keys; archive upload and download endpoints added to §5.3. No other change.

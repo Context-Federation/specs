@@ -644,6 +644,17 @@ fixtures.append(F("F34", "No AI tool brings a memory back", ["7.5", "8.1", "5.4.
 ], connections={"sarah": SARAH_ALL},
    notes="A person may bring it back in the server's own web app. A tool saves it as a new memory instead."))
 
+fixtures.append(F("F35", "You stay in Personal", ["4.7.4", "5.4.5"], [
+    {"tool": "remember", "as": "sarah", "args": {"moves": [{"ref": "me", "space": "novapay"}]},
+     "expect": [R("skipped[0].code", equals="conflict"), R("moved", length=0)]},
+    {"tool": "remember", "as": "sarah", "args": {"bulk": [{"select": {"ids": ["$me_sarah"]}, "move_to": "novapay"}]},
+     "expect": [R("bulk[0].moved.done", equals=0), R("bulk[0].moved.proposed", equals=0)]},
+    {"tool": "forget", "as": "sarah", "args": {"ref": "me", "mode": "delete", "cascade": True},
+     "expect": [A("isError", equals=True), R("error.code", equals="conflict")]},
+    {"tool": "get_entity", "as": "sarah", "args": {"ref": "me"}, "expect": [R("entity.space", equals="~")]},
+], connections={"sarah": SARAH_ALL},
+   notes="In a shared space, others could rename or delete who the person is to their own tools."))
+
 # ---------------------------------------------------------------- knowledge library (K1–K13)
 kfix = []
 def K(id_, title, spec, steps, connections=None, seed_extra=None, notes=None):
