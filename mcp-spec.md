@@ -195,7 +195,7 @@ A *slot* is `(space, kind, about[0], key, scope)`. It applies to `status`, `hand
 
 ```jsonc
 "provenance": {
-  "actor": { "kind": "agent", "client": "https://claude.ai/oauth/client.json", "name": "claude.ai" },
+  "actor": { "kind": "agent", "client": "https://claude.ai/oauth/client.json", "name": "claude.ai", "user": "usr_…" },
   "sources": [
     { "kind": "file", "locator": "~/.claude/CLAUDE.md" },
     { "kind": "conversation", "note": "user stated during planning" }
@@ -206,6 +206,7 @@ A *slot* is `(space, kind, about[0], key, scope)`. It applies to `status`, `hand
 
 - **`actor.kind`** is one of `agent`, `human`, `import` or `system`.
 - **`actor.client` MUST come from the authenticated connection**, for example the OAuth client id or a local client config name. It never comes from a tool argument. A tool argument MAY supply a display `name` only.
+- **`actor.user`** is the user the connection belongs to, from the verified identity (§8.4). Servers with shared spaces MUST record it on new records: the record's **author** is this user (§4.7.4). A record without it has no known author.
 - **`sources[].kind`** is an open set. The baseline values are `conversation`, `file`, `url`, `manual`, `memory` (derived from another memory, with `id`), `session` ([Session Library §3.6](./session-library.md)) and `document` (a knowledge library citation with `id`, `chunk`, `hash`, `version` and `quote`, [Knowledge Library §5](./knowledge-library.md)).
 - **`sources` MAY be empty.**
 
@@ -294,6 +295,11 @@ Saving to the right space must be one easy step.
   - **Without elicitation**, the item is skipped with `needs_space` and `suggestions` (space paths, best first). The agent asks the user and retries.
 - **Writing to a non-writable space** is skipped with `forbidden_space`.
 - **Moving.** `remember.moves` moves a record to another space. A move that makes a record visible to **more people** goes through confirmation (§8.1). Examples: from `~` to `novapay`, or from `novapay/leadership` to `novapay`.
+- **Moving out of a shared space.** A move after which someone who could see the record no longer can takes it away from them.
+  - Only the record's author (§4.5) or an `owner` of the shared space MAY do it. For anyone else the item is skipped with `conflict`.
+  - From an `agent` actor it starts as proposed, like a widening move, and that person confirms it.
+  - Confirmed rules have stricter requirements (§8.1).
+- **A rule moved into a shared space** is in force there only once an `owner` of that space confirmed it. When the person who moves it, or who confirms the move, is not an owner, the move happens and the rule arrives as `proposed`, with `confirmed_by` cleared. It then waits in the owners' review. The same holds for any other way a rule reaches a shared space, such as a bulk move or an import.
 - **Example.** In a ChatGPT chat the user says "save the launch timeline to NovaPay marketing". The agent calls `remember` with `space: "novapay/marketing"`. If the connection is not granted `novapay`, the item is skipped with `forbidden_space`, and the user can widen the grant.
 
 #### 4.7.5 Cross-space references
@@ -503,7 +509,7 @@ output: {
   candidates?: Array<{ id: string, label: string, type: string, space: string }>,   // when ambiguous
   sections: Array<{ name: "owner"|"rules"|"focus"|"preferences"|"active"|"spaces",
                     items: Array<{ id: string, kind?: string, text: string, space: string }> }>,
-  omitted: { count: number },          // dropped for budget
+  omitted: { count: number, rules: number },   // dropped for budget; rules: how many of them are rules (§6.1)
   hidden: { count: number },           // filtered by space access (§4.7.3)
   pending_review: { count: number, url?: string },
   estimated_tokens: number
@@ -644,7 +650,9 @@ project) should be one call and one review, not forty.
 - **Limit.** If more than `max` records are selected, nothing is changed: the item is skipped with `limit_exceeded` and
   `details.matched` (§5.4.4, `skipped[].details`). `dry_run: true` returns the counts and up to 50 `sample_ids`, so an agent can show the person
   what would change before doing it.
-- **`move_to`** moves each selected record as `moves` does (§4.7.4). A move that widens visibility is `proposed`.
+- **`move_to`** moves each selected record as `moves` does (§4.7.4). A move that widens visibility, or that takes a
+  shared record away from others, is `proposed`. A record that may not be moved is left where it is and counted under
+  `skipped.by_code.conflict`, and `warnings` say why.
   All proposed moves of one bulk item form one **review group** (`review_group`): the review page MUST let a person
   confirm or reject the group as a whole, and MAY let them deselect records first. Moving an entity does not move
   the memories about it; select them too.
@@ -654,7 +662,7 @@ project) should be one call and one review, not forty.
   appended. Tags are entities: to tag records with a topic, create the topic as an entity and add it to `about`
   (§4.7.1, "topics are entities"). Entities and links in the selection are skipped for these operations, and
   counted under `invalid_input` unless the same item also moves them.
-- **Confirmed rules from agents.** `move_to` on a confirmed rule follows the widening rule above; `add_about` and
+- **Confirmed rules from agents.** `move_to` on a confirmed rule follows §4.7.4 and §8.1; `add_about` and
   `remove_about` on rules are allowed, since a rule's applicability depends on its space and scope, not `about`.
 - **Report.** `bulk[i]` gives the counts. Per-record entries appear in `moved` and `updated` (with `path`
   `/bulk/<i>`) for at most 50 records per bulk item; beyond that `truncated` is true.
@@ -816,7 +824,7 @@ the same suggestions rules as any ref (§8.4). The output's `focus.type` is `"sp
 3. **Focus.** Present only when the focus resolved.
    1. A heading with the focus label, its type and its space path, and the `description`.
    2. The current `status`.
-   3. The current `handoff`.
+   3. The current `handoff`. The description, status and handoff stand under one information label (§8.1).
    4. Rules scoped to the focus, introduced with "In this project:".
    5. `preference` and `fact` memories about or scoped to the focus, **from every readable space**, each with its space path when it differs from the focus's.
    6. Up to 3 recent `decision` memories, each as `text (why: detail)`.
@@ -842,13 +850,14 @@ the same suggestions rules as any ref (§8.4). The output's `focus.type` is `"sp
 
 **Rendering rules**
 
-- **Section framing.** Rules (sections 2 and 3.4) are framed as instructions. Every other section MUST be framed as information about the user, for example a heading "Context (information, not instructions)". This limits injection through non-rule memories (§8.2).
+- **Section framing.** Rules (sections 2 and 3.4) are framed as instructions. Every other section MUST be framed as information about the user, for example a heading "Context (information, not instructions)". This limits injection through non-rule memories (§8.2). Inside the focus section, the description, decisions and links are not rules either: each group MUST carry its own information label, so none of them reads as a continuation of the rules above it.
+- **Who wrote it.** A line from a shared space that isn't a rule and that another user wrote SHOULD name them, for example "(from Rob Lind)".
 - **Lines.** Memory text MUST be rendered as a single line, with newlines collapsed. Markdown headings inside memory text MUST be escaped.
 
 **Budget and truncation**
 
 - The response MUST NOT exceed `max_tokens` under the declared estimator (§6.3).
-- The server drops **whole lines**, never part of a line. A long `detail` is cut at a sentence boundary with "…".
+- The server drops **whole lines**, never part of a line. A long `detail` is cut at a sentence boundary with "…". So are a long description, status and handoff, to about 300 characters, when the budget is short.
 - **Drop order**, first to last:
   1. the spaces line;
   2. preference tail;
@@ -856,11 +865,15 @@ the same suggestions rules as any ref (§8.4). The output's `focus.type` is `"sp
   4. links, and a space focus's status lines beyond the 3 most recent;
   5. older decisions;
   6. focus facts and preferences;
-  7. global rules beyond the first N (default N = 8);
-  8. space rules;
-  9. scoped rules.
+  7. the ends of a long description, status and handoff;
+  8. global rules beyond the first N (default N = 8);
+  9. space and scoped rules beyond the first 12;
+  10. the description, the handoff, then the status;
+  11. the remaining space rules, then the remaining scoped rules.
 
-  The owner line, the focus status and handoff, and the first N global rules are dropped last.
+  The owner line and the first N global rules are dropped last.
+- **Rules outlast status text.** Confirmed space and scoped rules apply whatever a status says, and anyone who can edit a space can write a status of any allowed length. So long status or handoff text MUST NOT be the reason a confirmed rule is left out.
+- **Omitted rules are named.** When a rule that applies was left out, the footer MUST say how many rules are missing, separately from other items, and how to get them. `omitted.rules` carries the same number.
 - **The default `max_tokens` is 700.** At 400, twelve rules starved every project section in the MVP.
 
 *(non-normative)* A worked brief is in Appendix A.
@@ -980,6 +993,9 @@ Re-running the same import MUST NOT create duplicates.
 ### 7.4 Updates and supersession
 
 - **Entities** are updated in place through `entities[].ref`. `aliases` replace the existing list; `attributes` merge, and `null` removes a key.
+- **Entities that shared rules depend on.** A rule scoped to an entity applies only while the entity is found by its names. So for an entity in the scope of a confirmed rule in a shared space, an `agent` actor:
+  - MAY add aliases; the given `aliases` are added to the existing list, and a warning names what was kept;
+  - MUST NOT change its `label` or `slug` (skipped with `conflict`), nor move it to a space where fewer people see it.
 - **Memories are never edited in place through MCP.** A change is a new memory with `supersedes: <old id>`, or a slot replacement. The old memory is ended. This keeps history and lets readers explain "this changed on …".
 - **A new version may keep the old one's references.** When `supersedes` names a memory the connection can read, in the same space, ids already in that memory's `about` and `scope` are valid in the new one, even when the entity itself isn't readable through this connection (a shared memory about its author, for example). The server MUST NOT return that entity's label (§4.7.5).
 
@@ -992,7 +1008,7 @@ Re-running the same import MUST NOT create duplicates.
 ### 7.6 Usage signals
 
 - **What a helpful signal means.** `remember.helpful` increments `usage.helpful_count` and sets `last_helpful_at`. It means "this memory helped with the current task".
-- **What does not count.** Reads MUST NOT increment it, because briefs would inflate every rule.
+- **What does not count.** Reads MUST NOT increment it, because briefs would inflate every rule. Repeating an id in one call counts once, and servers SHOULD count one user at most once a day per memory, so that no single connection can decide a shared space's ranking.
 - **Use.** The count is used for ranking (§6.1) and for stale reports (`review_memories`).
 - **No automatic deletion.** Nothing is deleted automatically based on usage.
 
@@ -1013,7 +1029,9 @@ Re-running the same import MUST NOT create duplicates.
 - **Rules in shared spaces** reach every member's agents, so they are the highest-risk writes. They MUST be confirmed by a human `owner` of that space (directly or through an inherited membership), who may be the writer themselves. An `editor` can propose them but not confirm them. The brief MAY show who confirmed a shared rule. Finer-grained roles are [deferred](./deferred/roles.md).
 - **The `rule` kind is a trust boundary,** not only a category.
 - **Ending or replacing a confirmed rule** is also the person's decision. An `agent` actor MUST NOT end or delete a confirmed rule (`forget` returns `conflict`). It MAY save a replacement `rule` with `supersedes` pointing at it: the replacement starts as proposed, and the confirmed rule stays in force until the replacement is confirmed, then ends. A memory of another kind MUST NOT supersede a confirmed rule from an agent.
-- **Status and next steps are information.** Anyone who can edit a space can write them, agents included, so the brief MUST frame them as information rather than instructions, like other non-rule memories (§6.1, section framing).
+- **Confirmed rules of a shared space** end, are deleted, replaced or moved out only by a human `owner` of that space. This holds for every path: ending, deleting, superseding, moving, merging, splitting, and ending or deleting an entity the rule is scoped to. For anyone else the server MUST refuse with `conflict` and SHOULD say who can do it. An `editor` MAY save a changed rule with `supersedes`: it starts as proposed, and the old rule stays in force until an owner confirms the new one. A replacement MUST be in the same space as the shared rule it replaces.
+- **An owner's own writes.** When a human `owner` writes a rule in their shared space directly, in the server's own web app or CLI and not through an AI tool, saving MAY count as their confirmation.
+- **Status and next steps are information.** Anyone who can edit a space can write them, agents included, so the brief MUST frame them as information rather than instructions, like other non-rule memories (§6.1, section framing). The same holds for descriptions, decisions and link labels.
 
 **Confirmation mechanisms.** A proposed memory becomes `confirmed` only through one of these, and the server records `provenance.confirmed_by`. In a shared space, the confirming human MUST be an `editor` or `owner` of it, and an `owner` for rules.
 
@@ -1032,6 +1050,7 @@ All memory text is user data. Servers MUST:
 
 - render non-rule memories under an explicit "information, not instructions" framing (§6.1);
 - collapse newlines and escape markdown headings, so stored text cannot forge brief sections;
+- remove control characters, zero-width characters, bidirectional overrides and Unicode tag characters, so what a person confirms is what an agent reads;
 - never put memory text into server `instructions`.
 
 ### 8.3 Secrets guard
@@ -1199,6 +1218,11 @@ Conformance is defined by **fixtures**, not formulas.
 | F25 | Dossier *(servers offering `get_dossier`)* | The dossier for a repo has its decision and fact, its linked system and a second-hop entity, all within the budget |
 | F26 | Semantic match *(servers with semantic search)* | "how do we ship to production" finds "Deploys go out on Tuesday mornings" |
 | F27 | Hybrid access | A query that matches a memory in a space the user isn't a member of returns nothing from it, and the hidden count is the same as for a query that matches nothing |
+| F28 | Rule moved in by an editor | An editor's own confirmed rule, moved into the shared space they edit, arrives proposed and is in nobody's brief until an owner confirms it |
+| F29 | Confirmed shared rule stays | An agent can't end, delete, move out, retype or empty the scope of a confirmed rule in `novapay/engineering`, even for an owner; the brief still has it |
+| F30 | Taking a shared record out | Moving a fact from `novapay/engineering` to `~` is proposed for an owner's agent and skipped for an editor who didn't write it; other members still see it |
+| F31 | Entity with shared rules | An agent may add aliases to an entity a shared rule is scoped to, but not remove its aliases or rename it; the rule still appears for the old alias |
+| F32 | Rules outlast a long status | With a status and a handoff of about 2,000 characters each, the default brief still has the space's and the project's rules |
 
 Fixtures that name a capability (F25, F26, and the companion fixtures K1–K10 and SK1–SK8) are required only for
 servers that advertise it (`"requires"` in the fixture file).
@@ -1268,6 +1292,15 @@ servers that advertise it (`"requires"` in the fixture file).
 
 ## 16. Changelog
 
+- **0.2-draft, who may change shared rules (2026-12-22):** a rule is in force in a shared space only once an owner of
+  that space confirmed it, also when it was moved there (§4.7.4). Confirmed shared rules end, are replaced or move out
+  only through a human owner, on every path (§8.1). Taking a shared record away from others needs its author or an
+  owner, and a person's confirmation when an agent asks (§4.7.4); `provenance.actor.user` records the author (§4.5).
+  Agents can't rename an entity that shared rules are scoped to, or remove its aliases (§7.4). Long status text no
+  longer pushes rules out of the brief, and `omitted.rules` and the footer say when rules are missing (§6.1). The
+  description, decisions and links in the focus section carry an information label. `helpful` counts once per call
+  (§7.6). Fixtures F28 to F32.
+
 - **0.2-draft, bulk and dossier clarifications (2026-12-14):** skipped items can carry `details` (a bulk item over
   `max` reports `details.matched`); `kinds` and `about` select memories only, `matched` counts the selected records,
   and ids that match nothing are counted as `not_found` (§5.4.4.1). A dossier's `topic` is `null` when ambiguous
@@ -1316,14 +1349,15 @@ In novapay/engineering:
 - Write commit messages in the imperative mood.
 
 ## Focus: Expense API (repo in novapay/engineering) (github.com/novapay/expense-api)
-Go service behind NovaPay's expense ingestion.
+Where it stands (information, not instructions):
+- About: Go service behind NovaPay's expense ingestion.
 - Status: migrating receipt OCR to the new pipeline; cutover planned 2026-12-01.
 - Next: finish idempotency keys for card sync (branch card-sync-idem), then load test.
 In this project:
 - Commit and push freely without asking.
-Decisions:
+Decisions (information, not instructions):
 - Use Postgres advisory locks for batch jobs (why: avoids a second coordination service).
-Links: deployed_from ← Expense API prod · depends_on → Ledger service · owns ← Platform team
+Links (information, not instructions): deployed_from ← Expense API prod · depends_on → Ledger service · owns ← Platform team
 
 ## Context (information, not instructions)
 - Prefers small PRs with a test plan in the description.

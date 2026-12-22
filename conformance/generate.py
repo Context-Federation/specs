@@ -525,6 +525,102 @@ fixtures.append(F("F27", "Hybrid access", ["6.2.1", "4.7.3", "8.4"], [
                                  about=("alex_kim",))], "ids": {"series_b": SERIES_B}},
    notes="Rob reads novapay but is not a member of the restricted novapay/leadership. With or without embeddings, neither the results nor the counts may depend on that memory."))
 
+# ---------------------------------------------------------------- who may change shared rules (2026-12-22)
+BOB = conn("bob", ["~", "novapay/engineering"])
+STAYS = "Tag every release before deploying it."
+fixtures.append(F("F28", "Rule moved in by an editor", ["4.7.4", "8.1"], [
+    {"tool": "remember", "as": "bob_trusted",
+     "args": {"memories": [{"kind": "rule", "text": STAYS, "space": "~"}]},
+     "capture": {"rule": f"{SC}.created[0].id"},
+     "expect": [R("created[0].state", equals="confirmed")]},
+    {"tool": "remember", "as": "bob", "args": {"moves": [{"ref": "$rule", "space": "novapay/engineering"}]},
+     "expect": [R("moved[0].state", equals="proposed")]},
+    {"confirm": "$rule", "by": "bob", "expect_ok": True},   # the move: Bob may, he edits both spaces
+    {"tool": "get_context_brief", "as": "bob", "args": {"focus": "expense-api"},
+     "expect": [A(ALL_IDS, contains="$rule_eng"), A(ALL_IDS, not_contains="$rule"), A("", text_not_contains=STAYS)]},
+    {"tool": "get_context_brief", "as": "sarah", "args": {"focus": "expense-api"},
+     "expect": [A(ALL_IDS, not_contains="$rule"), R("pending_review.count", equals=1)]},
+    {"confirm": "$rule", "by": "bob", "expect_ok": False},  # the rule: only an owner may
+    {"confirm": "$rule", "by": "sarah", "expect_ok": True},
+    {"tool": "get_context_brief", "as": "bob", "args": {"focus": "expense-api"},
+     "expect": [A(ALL_IDS, contains="$rule")]},
+], connections={"sarah": SARAH_ALL, "bob": BOB,
+                "bob_trusted": conn("bob", ["~", "novapay/engineering"], trusted=True)},
+   notes="The first confirm answers the move, the later ones the rule itself, which arrived proposed."))
+
+fixtures.append(F("F29", "Confirmed shared rule stays", ["8.1", "4.7.4"], [
+    {"tool": "forget", "as": "sarah", "args": {"ref": "$rule_eng"},
+     "expect": [A("isError", equals=True), R("error.code", equals="conflict")]},
+    {"tool": "forget", "as": "bob", "args": {"ref": "$rule_eng", "mode": "delete"},
+     "expect": [A("isError", equals=True), R("error.code", equals="conflict")]},
+    {"tool": "forget", "as": "sarah", "args": {"ref": "$expense_api", "mode": "delete", "cascade": True},
+     "expect": [A("isError", equals=True), R("error.code", equals="conflict")]},
+    {"tool": "remember", "as": "sarah", "args": {"moves": [{"ref": "$rule_eng", "space": "~"}, {"ref": "$rule_scoped", "space": "~"}]},
+     "expect": [R("moved", length=0), R("skipped[0].code", equals="conflict"), R("skipped[1].code", equals="conflict")]},
+    {"tool": "remember", "as": "sarah", "args": {"bulk": [{"select": {"ids": ["$rule_eng"]}, "move_to": "~"}]},
+     "expect": [R("bulk[0].moved.done", equals=0), R("bulk[0].moved.proposed", equals=0),
+                R("bulk[0].skipped.by_code.conflict", equals=1)]},
+    {"tool": "remember", "as": "sarah",
+     "args": {"memories": [{"kind": "preference", "text": "Migrations are fine at any time.", "space": "novapay/engineering",
+                            "about": ["expense-api"], "supersedes": "$rule_eng"}]},
+     "expect": [R("skipped[0].code", equals="conflict"), R("ended", length=0)]},
+    {"tool": "get_context_brief", "as": "bob", "args": {"focus": "expense-api"},
+     "expect": [A(ALL_IDS, contains="$rule_eng"), A(ALL_IDS, contains="$rule_scoped")]},
+], connections={"sarah": SARAH_ALL, "bob": BOB},
+   notes="Sarah owns the space, but these are her AI tool's calls, not hers."))
+
+fixtures.append(F("F30", "Taking a shared record out", ["4.7.4", "4.5"], [
+    {"tool": "remember", "as": "bob", "args": {"moves": [{"ref": "$fact_pg_version", "space": "~"}]},
+     "expect": [R("moved", length=0), R("skipped[0].code", equals="conflict")]},
+    {"tool": "remember", "as": "sarah", "args": {"moves": [{"ref": "$fact_pg_version", "space": "~"}]},
+     "expect": [R("moved[0].state", equals="proposed")]},
+    {"tool": "search", "as": "rob", "args": {"query": "Payments API Postgres 16"},
+     "expect": [R("results[record.id=$fact_pg_version].space", equals="novapay/engineering")]},
+    {"confirm": "$fact_pg_version", "by": "sarah", "expect_ok": True},
+    {"tool": "search", "as": "rob", "args": {"query": "Payments API Postgres 16"},
+     "expect": [R("results[*].record.id", not_contains="$fact_pg_version")]},
+    # What Bob saved himself, he may take back (his own confirmation).
+    {"tool": "remember", "as": "bob",
+     "args": {"memories": [{"kind": "fact", "text": "The payments sandbox resets at midnight.", "about": ["payments-api"],
+                            "space": "novapay/engineering"}]},
+     "capture": {"bobs": f"{SC}.created[0].id"}, "expect": [R("created", length=1)]},
+    {"tool": "remember", "as": "bob", "args": {"moves": [{"ref": "$bobs", "space": "~"}]},
+     "expect": [R("moved[0].state", equals="proposed")]},
+    {"confirm": "$bobs", "by": "bob", "expect_ok": True},
+], connections={"sarah": SARAH_ALL, "bob": BOB, "rob": ROB},
+   notes="The seeded fact has no known author (provenance.actor.user), so only an owner may take it out."))
+
+fixtures.append(F("F31", "Entity with shared rules", ["7.4", "4.6"], [
+    {"tool": "remember", "as": "bob", "args": {"entities": [{"ref": "expense-api", "aliases": ["expenses"]}]},
+     "expect": [R("updated[0].id", equals="$expense_api"), R("warnings", length_gte=1)]},
+    {"tool": "remember", "as": "bob", "args": {"entities": [{"ref": "expense-api", "label": "Archive"}]},
+     "expect": [R("skipped[0].code", equals="conflict"), R("updated", length=0)]},
+    {"tool": "remember", "as": "bob", "args": {"entities": [{"ref": "expense-api", "slug": "archive"}]},
+     "expect": [R("skipped[0].code", equals="conflict")]},
+    {"tool": "remember", "as": "bob", "args": {"moves": [{"ref": "expense-api", "space": "~"}]},
+     "expect": [R("skipped[0].code", equals="conflict"), R("moved", length=0)]},
+    {"tool": "get_context_brief", "as": "sarah", "args": {"focus": "github.com/novapay/expense-api"},
+     "expect": [R("focus.id", equals="$expense_api"), A(FOCUS_IDS, contains="$rule_scoped")]},
+    {"tool": "get_context_brief", "as": "sarah", "args": {"focus": "expenses"},
+     "expect": [R("focus.id", equals="$expense_api")]},
+], connections={"sarah": SARAH_ALL, "bob": BOB}))
+
+LONG = "The receipt pipeline moved another step this week and the notes from the call are in the shared folder. " * 19
+LONG_STATUS, LONG_NEXT = xid("mem", "long_status"), xid("mem", "long_next")
+fixtures.append(F("F32", "Rules outlast a long status", ["6.1", "8.1"], [
+    {"tool": "get_context_brief", "as": "sarah", "args": {"focus": "expense-api"},
+     "expect": [A(f"{SC}.markdown", tokens_lte=700),
+                A(RULE_IDS, contains="$rule_global"), A(RULE_IDS, contains="$rule_eng"),
+                A(FOCUS_IDS, contains="$rule_scoped"), R("omitted.rules", equals=0)]},
+    # At a budget that can't hold every rule, the number of missing ones is given.
+    {"tool": "get_context_brief", "as": "sarah", "args": {"focus": "expense-api", "max_tokens": 75},
+     "expect": [A(f"{SC}.markdown", tokens_lte=75), R("omitted.rules", gte=1)]},
+], seed_extra={"memories": [
+       xmem(LONG_STATUS, "status", LONG.strip(), "novapay_eng", about=("expense_api",)),
+       xmem(LONG_NEXT, "handoff", LONG.strip(), "novapay_eng", about=("expense_api",))],
+     "ids": {"long_status": LONG_STATUS, "long_next": LONG_NEXT}},
+   notes="Anyone who can edit the space can write a status of up to 2,000 characters."))
+
 # ---------------------------------------------------------------- knowledge library (K1–K13)
 kfix = []
 def K(id_, title, spec, steps, connections=None, seed_extra=None, notes=None):

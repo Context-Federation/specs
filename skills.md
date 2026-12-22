@@ -168,9 +168,10 @@ changed quietly by a teammate is the same risk as an injected rule (MCP Spec §8
 - **Replacing a confirmed version** never takes effect before confirmation: the confirmed version keeps being served
   and synced until the new one is confirmed, then becomes `superseded`.
 - **Ending or deleting a skill** that has a confirmed version is a person's decision, like ending a confirmed rule:
-  an `agent` actor MUST NOT do it (`forget` returns `conflict`).
+  an `agent` actor MUST NOT do it (`forget` returns `conflict`). In a shared space that person MUST be an owner of it.
 - **Moving a skill** to another space follows MCP Spec §4.7.4; a widening move is proposed, and its confirmation needs
-  an owner of the destination.
+  an owner of the destination. Servers MAY not support moving skills; a move or bulk item that names one is then
+  skipped, and the skill MUST be left as it was.
 
 ### 4.2 The diff
 
