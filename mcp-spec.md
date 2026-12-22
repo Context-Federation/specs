@@ -274,7 +274,9 @@ Spaces are how a user organises everything they know, and how they share some of
 - The user sets both at consent time (§9.2) and can change them later, where the server has an app of its own:
   - Only the signed-in owner of the connection may change them, in the server's own app. The change MUST NOT be possible through the connection itself: there is no tool for it, and the connection's token is refused.
   - A change applies at once, to tokens already issued.
-  - Only spaces the user is a member of now can be granted, and the default write space must be a writable space inside the grant, or `"ask"`.
+  - Only spaces the user is a member of now can be granted, and the default write space must be a writable space inside the grant, or `"ask"`. When the user can only read what they granted, it is `"ask"`.
+  - **A lost space does not come back by itself.** When the user loses access to a granted space, the server removes that space from their connections and keys. Spaces inside it that they still see, and that the grant covered, take its place. A default write space that is gone becomes `"ask"`. Joining the space again gives a connection nothing until the user grants it again. A grant with nothing left stays empty, and the connection then reads nothing.
+  - What the app shows as granted MUST be what the connection can read.
   - A restricted space MUST be picked by itself. The app shows it apart from the others, never pre-selected, and says so when picking its parent does not include it.
   - The app SHOULD say that a shared space holds information and rules other members wrote, and name who can see what is saved when the default write space is shared.
   - The app SHOULD show when each connection last read context and last saved, so that the user can tell that a tool really uses it. A connection that has not read yet is not broken: say that it has not read yet.
@@ -1108,8 +1110,9 @@ Follow the MCP authorization spec. Specifically:
 - **Issuer validation.** Validate `iss` (RFC 9207) and the token audience (`aud` = this resource).
 - **Consent.** Show a consent screen on every new authorization. It names the client and lets the user pick the connection's **granted spaces** and **default write space**, or `"ask"` (§4.7.3).
   - A user who already has a session with the server need not sign in again. The screen then says who is signed in and offers another account.
-  - An existing session MUST NOT stand in for consent: every authorization needs the user's own click on the screen, sent from the server's own page, in the browser that started the authorization, by the user it belongs to. The screen MUST NOT be shown inside a frame, and SHOULD ignore a click made in the instant it appears.
-  - Say where access goes. When the client registered itself (DCR), say that its name could not be checked.
+  - An existing session MUST NOT stand in for consent: every authorization needs the user's own click on the screen, sent from the server's own page, in the browser that started the authorization, by the user it belongs to. The screen MUST NOT be shown inside a frame.
+  - The screen MUST NOT accept a click meant for another window. Allow works only after the screen has been visible and in focus for a moment (such as 0.7 seconds), counted again each time it gets the focus back: a timer that starts when the page loads can run out behind another window. Where the screen can't check this, for example without scripts, the user signs in again as part of this authorization.
+  - Say where access goes: the host of an `http` or `https` redirect address. For any other scheme say that it is an app on this computer and name the scheme, never the host, which nobody checked. When the client registered itself (DCR), say that its name could not be checked. Strip control and text-direction characters from a client's name, and limit its length.
   - Restricted spaces are listed apart and never pre-selected. After an error, keep what the user had chosen.
 - **Upstream identity providers.** When the server fronts an upstream provider without DCR or CIMD support, such as Google, it acts as an OAuth proxy:
   - re-verify the upstream identity on token refresh;
@@ -1307,7 +1310,8 @@ servers that advertise it (`"requires"` in the fixture file).
 - **0.2-draft, changing what a connection can use (2026-12-22):** the signed-in owner can change a connection's granted
   spaces and default write space in the server's own app, at once and for tokens already issued, never through the
   connection itself; restricted spaces are picked one by one (§4.7.3). A server may skip a second sign-in when the user
-  already has a session, and still needs their click for every authorization (§9.2).
+  already has a session, and still needs their click for every authorization, on a screen that has their attention (§9.2).
+  A space the user loses leaves their grants for good; joining it again does not bring it back.
 
 - **0.2-draft, who may change shared rules (2026-12-22):** a rule is in force in a shared space only once an owner of
   that space confirmed it, also when it was moved there (§4.7.4). Confirmed shared rules end, are replaced or move out

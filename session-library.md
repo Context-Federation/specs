@@ -239,6 +239,9 @@ The server creates a device when the person creates its key: `{ id: "dev_" + ULI
 by the person (default: the host name). With each sync the collector sends `{ label, os }`, which updates them.
 Collectors MUST NOT send hardware serials or MAC addresses.
 
+A device key loses a space for good when its person loses access to it, like a connection's grant (MCP Spec §4.7.3).
+No other space takes its place: with none left, the server refuses its syncs.
+
 ### 5.3 Sync protocol (normative for hosted servers)
 
 `POST /library/v1/sync`, authenticated with a **device key** (`Authorization: Bearer cfd_…`) (created in the web app, scoped to the spaces it
@@ -458,6 +461,8 @@ Agent Trace `conversations[].url`.
 | SQ-7 | Org collection through vendor compliance APIs (Claude, ChatGPT Enterprise): out of scope for this spec. |
 
 ## 13. Changelog
+
+- **0.1-draft, lost spaces (2026-12-22):** a device key loses a space for good when its person loses access to it (§5.2).
 
 - **0.1-draft, reference implementation (2026-11-29):** ctxfed implements §3–§8 (without path rules, §5.5 step 2) for Claude Code, Codex and Gemini CLI plus ChatGPT and Claude exports. Sync endpoint named `/library/v1/sync` with `cfd_` device keys; archive upload and download endpoints added to §5.3. No other change.
 
