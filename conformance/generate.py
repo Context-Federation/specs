@@ -644,6 +644,17 @@ fixtures.append(F("F34", "No AI tool brings a memory back", ["7.5", "8.1", "5.4.
 ], connections={"sarah": SARAH_ALL},
    notes="A person may bring it back in the server's own web app. A tool saves it as a new memory instead."))
 
+fixtures.append(F("F35", "A space by its name", ["6.1", "4.7.6"], [
+    *[{"tool": "get_context_brief", "as": "sarah", "args": {"focus": name},
+       "expect": [R("focus_resolution", equals="matched"), R("focus.type", equals="space"), R("focus.id", equals="$novapay")]}
+      for name in ("NovaPay", "Nova Pay", "space:NovaPay")],
+    {"tool": "get_context_brief", "as": "sarah", "args": {"focus": "Engineering"},
+     "expect": [R("focus_resolution", equals="matched"), R("focus.id", equals="$novapay_eng"), A(RULE_IDS, contains="$rule_eng")]},
+    {"tool": "get_context_brief", "as": "sarah", "args": {"focus": "Leadership"},
+     "expect": [R("focus_resolution", equals="not_found")]},
+], connections={"sarah": SARAH_ALL},
+   notes="People say a space's name, not its path. leadership is a restricted space sarah is not in."))
+
 # ---------------------------------------------------------------- knowledge library (K1–K13)
 kfix = []
 def K(id_, title, spec, steps, connections=None, seed_extra=None, notes=None):

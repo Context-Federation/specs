@@ -821,9 +821,12 @@ one entity. The focus is a space when:
 
 1. it starts with `space:` (`space:novapay/engineering`, `space:~/travel`): the rest is a space path or id, and
    only spaces are tried; or
-2. it doesn't resolve to an entity (`not_found`), and it is exactly the path or id of a readable space.
+2. it doesn't resolve to an entity (`not_found`), and it is the path or id of a readable space; or
+3. as in 1 or 2, but nothing is exactly that path or id: then the path, short name or name of a readable space that is
+   the same when only letters and digits count, whatever their case ("NovaPay" and "Nova Pay" find `novapay`). More
+   than one such space is `ambiguous`, with those spaces as the candidates.
 
-An entity match always wins over a space path without the prefix. An unreadable or unknown space is `not_found`, with
+An entity match always wins over a space without the prefix. An unreadable or unknown space is `not_found`, with
 the same suggestions rules as any ref (§8.4). The output's `focus.type` is `"space"`.
 
 **Sections, in order.** Empty sections are omitted.
@@ -1268,6 +1271,7 @@ Conformance is defined by **fixtures**, not formulas.
 | F32 | Rules outlast a long status | With a status and a handoff of about 2,000 characters each, the default brief still has the space's and the project's rules |
 | F33 | No tool argument confirms a move | `confirm: true` on a `remember` call or on a bulk item is refused with `invalid_input`; nothing moves and nobody new sees the record |
 | F34 | No AI tool brings a memory back | `forget` knows only `end` and `delete`: another mode is refused with `invalid_input`, and the memory stays ended |
+| F35 | A space by its name | `focus: "NovaPay"`, `"Nova Pay"` and `"space:NovaPay"` resolve to the space `novapay`, `"Engineering"` to `novapay/engineering` with its rules; the name of a space the user can't read is `not_found` |
 
 Fixtures that name a capability (F25, F26, and the companion fixtures K1–K10 and SK1–SK8) are required only for
 servers that advertise it (`"requires"` in the fixture file).
@@ -1337,6 +1341,8 @@ servers that advertise it (`"requires"` in the fixture file).
 
 ## 16. Changelog
 
+- **0.2-draft, a space by its name (2026-12-22):** a focus also finds a space by its name or short name, whatever its
+  case, spacing and punctuation (§6.1). Before, "NovaPay" missed the space `novapay`, and its rules with it. Fixture F35.
 - **0.2-draft, bringing a memory back (2026-12-22):** a signed-in person can bring back a memory that ended, or make an
   earlier version count again, in the server's own web app. What was replaced comes back as a new version that names
   what it ends, a shared rule waits for an owner unless an owner brings it back, and the click is bound to what the page
