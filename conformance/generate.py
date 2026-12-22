@@ -635,6 +635,15 @@ fixtures.append(F("F33", "No tool argument confirms a move", ["8.1", "4.7.4", "5
 ], connections={"sarah": SARAH_ALL, "rob": ROB},
    notes="A person may confirm a move with the click that makes it, in the server's own web app; a tool never can."))
 
+fixtures.append(F("F34", "No AI tool brings a memory back", ["7.5", "8.1", "5.4.5"], [
+    {"tool": "forget", "as": "sarah", "args": {"ref": "$pref_prs"}, "expect": [R("mode", equals="end")]},
+    {"tool": "forget", "as": "sarah", "args": {"ref": "$pref_prs", "mode": "reopen"},
+     "expect": [A("isError", equals=True), R("error.code", equals="invalid_input")]},
+    {"tool": "search", "as": "sarah", "args": {"query": "small PRs test plan"},
+     "expect": [R("results[*].record.id", not_contains="$pref_prs")]},
+], connections={"sarah": SARAH_ALL},
+   notes="A person may bring it back in the server's own web app. A tool saves it as a new memory instead."))
+
 # ---------------------------------------------------------------- knowledge library (K1–K13)
 kfix = []
 def K(id_, title, spec, steps, connections=None, seed_extra=None, notes=None):

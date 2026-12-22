@@ -1010,7 +1010,7 @@ Re-running the same import MUST NOT create duplicates.
 
 ### 7.5 Ending vs deleting
 
-- **`end` is the default.** It is recoverable: an ended record still appears with `include_past`, and in exports.
+- **`end` is the default.** It is recoverable: an ended record still appears with `include_past`, and in exports. A person MAY bring it back in the server's own app (§8.1, "Bringing a memory back"). An AI tool saves it as a new memory instead.
 - **`delete` is for "erase this".** Agents SHOULD use it only when the user asks.
 - **Elicitation for deletes.** Servers MAY require confirmation by elicitation (§8.1) for `delete` with `cascade: true`.
 
@@ -1065,6 +1065,15 @@ Re-running the same import MUST NOT create duplicates.
   - The request comes from the person's own session on the server's own site. It MUST NOT be possible over MCP or with a tool's credentials.
   - Moving the records back ("undo") is a move like any other, under the same rules. The page SHOULD say that someone may already have read them.
   - The click confirms this move and nothing else. It MUST NOT carry out another move that waits for the same records, such as one an AI tool asked for; moving records by hand SHOULD withdraw such requests of the same person. In the same way, confirming a proposed memory in the review never carries out a move of it that also waits.
+- **Bringing a memory back.** In the server's own web app, a signed-in person who may write in a memory's space MAY bring back one that ended, or make an earlier version count again. This is how ending and editing are undone. All of these hold:
+  - A memory that ended and has nothing newer in its place is current again as it was, with the end date of its own it had before if that is still ahead. The server SHOULD keep who brought it back, and when.
+  - When a newer memory replaced it, or holds its slot now (§4.3.2), the earlier text is saved as a new memory that supersedes the newer one. History is never rewritten: no record is changed back, and every version stays. The page MUST name the memory that would end before the click, unless the person is looking at it.
+  - The new version is saved where the newer one is. When people who can't read the earlier version would see its text there, the page MUST say so before the click.
+  - It is never a way around the confirmation of rules. A rule brought back in a shared space by someone who isn't an `owner` of it is saved as a new proposal, and the ended rule stays as it is. An `owner`'s own click is their confirmation. A memory that was waiting when it ended waits again.
+  - A rule that was scoped to things that have all ended or were deleted MUST NOT be brought back: it would apply nowhere, or everywhere (§4.6).
+  - The click is bound to what the page showed, in the same way as an answer in the review. If something newer took its place meanwhile, the server MUST change nothing.
+  - Deleting is final. A deleted memory can't be brought back, and the page MUST say so before it deletes one.
+  - It MUST NOT be possible over MCP or with a tool's credentials.
 - **Owner-authored writes.** Writes from a connection the owner has marked "trusted for rules" at consent time, such as a local CLI.
 
 **What does not confirm.** No tool argument can confirm a memory or a move, including a v0.1-style `confirmed_by_user: true` or a `confirm: true` on a call or on a `bulk` item. Such arguments are unknown parameters and are refused with `invalid_input`.
@@ -1254,6 +1263,7 @@ Conformance is defined by **fixtures**, not formulas.
 | F31 | Entity with shared rules | An agent may add aliases to an entity a shared rule is scoped to, but not remove its aliases or rename it; the rule still appears for the old alias |
 | F32 | Rules outlast a long status | With a status and a handoff of about 2,000 characters each, the default brief still has the space's and the project's rules |
 | F33 | No tool argument confirms a move | `confirm: true` on a `remember` call or on a bulk item is refused with `invalid_input`; nothing moves and nobody new sees the record |
+| F34 | No AI tool brings a memory back | `forget` knows only `end` and `delete`: another mode is refused with `invalid_input`, and the memory stays ended |
 
 Fixtures that name a capability (F25, F26, and the companion fixtures K1–K10 and SK1–SK8) are required only for
 servers that advertise it (`"requires"` in the fixture file).
@@ -1323,6 +1333,10 @@ servers that advertise it (`"requires"` in the fixture file).
 
 ## 16. Changelog
 
+- **0.2-draft, bringing a memory back (2026-12-22):** a signed-in person can bring back a memory that ended, or make an
+  earlier version count again, in the server's own web app. What was replaced comes back as a new version that names
+  what it ends, a shared rule waits for an owner unless an owner brings it back, and the click is bound to what the page
+  showed (§7.5, §8.1). Nothing changes over MCP. Fixture F34.
 - **0.2-draft, answers in the review (2026-12-22):** an answer on the review page is bound to what the page showed,
   rules are answered one at a time, and accepting can be taken back while nothing changed since. The page names all
   that accepting ends and who stops seeing what is moved, an answer to a group decides only what the page listed, and a
