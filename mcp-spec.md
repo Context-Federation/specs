@@ -1045,9 +1045,11 @@ Re-running the same import MUST NOT create duplicates.
 - **Review UI.** A server-hosted page reached through a short-lived signed link (§9.4). The link is shown in `pending_review.review_url`.
 - **A move made by hand.** In the server's own web app, a signed-in person who moves records MAY confirm the move with the same click. The server then proposes and confirms it in one request, with the same checks and the same record of who confirmed as in the review. This counts as a confirmation only when all of these hold:
   - Before the click, the page showed who would see the records in the new space, pending invitations to that space included, and which of the records are rules and what happens to them.
-  - The confirmation is bound to what was shown. If more people would see the records by then, or a record changed, the server MUST change nothing and ask again with the new facts.
+  - What others would read with a record that the page's lists don't show (a longer `detail`, attributes, the notes and links of its sources) could be read there before the click.
+  - The confirmation is bound to what was shown. If more people would see the records by then, or anything about a record changed that others would read or that decides what happens to it, the server MUST change nothing and ask again with the new facts. The check and the move are one step: nothing may change in between.
   - The request comes from the person's own session on the server's own site. It MUST NOT be possible over MCP or with a tool's credentials.
   - Moving the records back ("undo") is a move like any other, under the same rules. The page SHOULD say that someone may already have read them.
+  - The click confirms this move and nothing else. It MUST NOT carry out another move that waits for the same records, such as one an AI tool asked for; moving records by hand SHOULD withdraw such requests of the same person. In the same way, confirming a proposed memory in the review never carries out a move of it that also waits.
 - **Owner-authored writes.** Writes from a connection the owner has marked "trusted for rules" at consent time, such as a local CLI.
 
 **What does not confirm.** No tool argument can confirm a memory or a move, including a v0.1-style `confirmed_by_user: true` or a `confirm: true` on a call or on a `bulk` item. Such arguments are unknown parameters and are refused with `invalid_input`.
@@ -1302,7 +1304,8 @@ servers that advertise it (`"requires"` in the fixture file).
 ## 16. Changelog
 
 - **0.2-draft, moves made by hand (2026-12-22):** a person who moves records in the server's own web app confirms the
-  move with the same click, when the page named who would see them and nothing changed since (§4.7.4, §8.1). Over MCP
+  move with the same click, when the page named who would see them and nothing changed since (§4.7.4, §8.1). The click
+  never carries out another move that waits for the same records. Over MCP
   nothing changes: no tool argument confirms a move. Fixture F33.
 
 - **0.2-draft, who may change shared rules (2026-12-22):** a rule is in force in a shared space only once an owner of
