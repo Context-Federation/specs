@@ -474,6 +474,8 @@ Sync cases, described in prose (they run on a file system, not over MCP):
 
 ## 12. Changelog
 
+- **0.1-draft, owners (2026-12-22):** ending, deleting or taking a confirmed skill out of a shared space takes an owner
+  of that space, as for confirmed rules (§4.1).
 - **0.1-draft, reference implementation (2026-12-14):** counting for quotas (§3.5); the skills line's place in the
   brief (§6); local stores and `ctxfed skills push` (§7), the manifest's `server` value (§7.3); device key scope for
   reading, `server` and `about` in the index, and a JSON body for uploads instead of multipart (§7.5).
