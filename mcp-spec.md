@@ -998,6 +998,7 @@ Re-running the same import MUST NOT create duplicates.
 - **Duplicate memory.** A memory whose normalised `text` (case-folded, whitespace-collapsed) equals a current memory's, with the same `space`, `kind`, `about` and `scope`, is **merged**. The server records the new source in provenance and reports it in `merged`. No new record is created.
 - **Existing entity.** An entity item without `ref`, whose label or alias matches exactly one current readable entity of the same type, **updates** that entity, wherever it lives. It is reported in `merged` with a warning. `distinct: true` opts out.
 - **Writing the same memory twice** must not end the first one through slot replacement (§4.3.2). The second write is a merge.
+- **Only the detail changed.** When a signed-in person changes nothing but the `detail` of a memory in the server's own web app, the server MAY save it as a new version that supersedes the old one. Over MCP it is a duplicate, and nothing is replaced.
 
 ### 7.4 Updates and supersession
 
@@ -1069,8 +1070,10 @@ Re-running the same import MUST NOT create duplicates.
   - A memory that ended and has nothing newer in its place is current again as it was, with the end date of its own it had before if that is still ahead. The server SHOULD keep who brought it back, and when.
   - When a newer memory replaced it, or holds its slot now (§4.3.2), the earlier text is saved as a new memory that supersedes the newer one. History is never rewritten: no record is changed back, and every version stays. The page MUST name the memory that would end before the click, unless the person is looking at it.
   - The new version is saved where the newer one is. When people who can't read the earlier version would see its text there, the page MUST say so before the click.
-  - It is never a way around the confirmation of rules. A rule brought back in a shared space by someone who isn't an `owner` of it is saved as a new proposal, and the ended rule stays as it is. An `owner`'s own click is their confirmation. A memory that was waiting when it ended waits again.
-  - A rule that was scoped to things that have all ended or were deleted MUST NOT be brought back: it would apply nowhere, or everywhere (§4.6).
+  - It is never a way around the confirmation of rules. A rule brought back in a shared space by someone who isn't an `owner` of it is saved as a new proposal, and the ended rule stays as it is. An `owner`'s own click is their confirmation. A memory that was waiting when it ended waits again, whatever its kind and wherever it is, and ends nothing until it is accepted. The page MUST say before the click that it is only a suggestion.
+  - It does what the page named and nothing else: exactly the memories the page named end. It MUST NOT confirm, change or be merged into another memory with the same words (§7.3 doesn't apply). When one with the same words is in force, or the same suggestion waits already, the server says so and saves nothing.
+  - When such a proposal is shown for review, the page SHOULD say that the same words were in force before, and when they ended.
+  - A rule that was scoped to things that have all ended or were deleted MUST NOT be brought back: it would apply nowhere, or everywhere (§4.6). When it would be scoped to something else than the version it replaces, the page MUST say to what.
   - The click is bound to what the page showed, in the same way as an answer in the review. If something newer took its place meanwhile, the server MUST change nothing.
   - Deleting is final. A deleted memory can't be brought back, and the page MUST say so before it deletes one.
   - It MUST NOT be possible over MCP or with a tool's credentials.
@@ -1336,7 +1339,7 @@ servers that advertise it (`"requires"` in the fixture file).
 - **0.2-draft, bringing a memory back (2026-12-22):** a signed-in person can bring back a memory that ended, or make an
   earlier version count again, in the server's own web app. What was replaced comes back as a new version that names
   what it ends, a shared rule waits for an owner unless an owner brings it back, and the click is bound to what the page
-  showed (§7.5, §8.1). Nothing changes over MCP. Fixture F34.
+  showed. It touches no other memory with the same words, and what waited waits again (§7.3, §7.5, §8.1). Nothing changes over MCP. Fixture F34.
 - **0.2-draft, answers in the review (2026-12-22):** an answer on the review page is bound to what the page showed,
   rules are answered one at a time, and accepting can be taken back while nothing changed since. The page names all
   that accepting ends and who stops seeing what is moved, an answer to a group decides only what the page listed, and a
