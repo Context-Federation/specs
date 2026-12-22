@@ -1051,9 +1051,13 @@ Re-running the same import MUST NOT create duplicates.
   - On `2026-07-28` this is a multi-round-trip request (`resultType: "input_required"`). On `2025-11-25` it is `elicitation/create`.
   - Confirmation comes from the user through the client UI, not from the model.
 - **Review UI.** A server-hosted page reached through a short-lived signed link (§9.4). The link is shown in `pending_review.review_url`.
-  - An answer is bound to what the page showed. If the text, the kind, the space, what accepting it would replace or, for a move, who would see the records changed since, the server MUST change nothing and show the new facts. The check and the answer are one step.
+  - An answer is bound to what the page showed. If the text, the kind, the space, its end date, what accepting it would end or, for a move, who would see the records or stop seeing them changed since, the server MUST change nothing and show the new facts. The check and the answer are one step.
+  - The page MUST name every memory that accepting would end: what it replaces, and what holds its slot now (§4.3.2).
+  - An answer to several memories or moves at once decides the ones the page listed and no others. What it didn't list keeps waiting.
+  - A move that takes records away from people who can read them now MUST say so.
   - Rules are answered one at a time. The page MUST NOT offer to accept several rules at once.
-  - The person who accepted a memory MAY take that back while nothing about it changed since ("undo"): it is `proposed` again, and what it had ended is current again.
+  - The person who accepted a memory MAY take that back while nothing about it changed since ("undo"): it is `proposed` again, and what it had ended is current again, with the end date it had before.
+  - A waiting move is void once its record has ended, was replaced or was deleted. The server MUST NOT carry it out, also as part of a group.
 - **A move made by hand.** In the server's own web app, a signed-in person who moves records MAY confirm the move with the same click. The server then proposes and confirms it in one request, with the same checks and the same record of who confirmed as in the review. This counts as a confirmation only when all of these hold:
   - Before the click, the page showed who would see the records in the new space, pending invitations to that space included, and which of the records are rules and what happens to them.
   - What others would read with a record that the page's lists don't show (a longer `detail`, attributes, the notes and links of its sources) could be read there before the click.
@@ -1320,8 +1324,9 @@ servers that advertise it (`"requires"` in the fixture file).
 ## 16. Changelog
 
 - **0.2-draft, answers in the review (2026-12-22):** an answer on the review page is bound to what the page showed,
-  rules are answered one at a time, and accepting can be taken back while nothing changed since (§8.1). Nothing changes
-  over MCP.
+  rules are answered one at a time, and accepting can be taken back while nothing changed since. The page names all
+  that accepting ends and who stops seeing what is moved, an answer to a group decides only what the page listed, and a
+  waiting move is void once its record has ended (§8.1). Nothing changes over MCP.
 - **0.2-draft, moves made by hand (2026-12-22):** a person who moves records in the server's own web app confirms the
   move with the same click, when the page named who would see them and nothing changed since (§4.7.4, §8.1). The click
   never carries out another move that waits for the same records. Over MCP
