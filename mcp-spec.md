@@ -299,6 +299,7 @@ Saving to the right space must be one easy step.
   - Only the record's author (§4.5) or an `owner` of the shared space MAY do it. For anyone else the item is skipped with `conflict`.
   - From an `agent` actor it starts as proposed, like a widening move, and that person confirms it.
   - Confirmed rules have stricter requirements (§8.1).
+- **A person moving things themselves** in the server's own web app doesn't have to confirm a second time: their click is the confirmation when the page named who would see the records (§8.1, "A move made by hand").
 - **A rule moved into a shared space** is in force there only once an `owner` of that space confirmed it. When the person who moves it, or who confirms the move, is not an owner, the move happens and the rule arrives as `proposed`, with `confirmed_by` cleared. It then waits in the owners' review. The same holds for any other way a rule reaches a shared space, such as a bulk move or an import.
 - **Example.** In a ChatGPT chat the user says "save the launch timeline to NovaPay marketing". The agent calls `remember` with `space: "novapay/marketing"`. If the connection is not granted `novapay`, the item is skipped with `forbidden_space`, and the user can widen the grant.
 
@@ -1042,9 +1043,14 @@ Re-running the same import MUST NOT create duplicates.
   - On `2026-07-28` this is a multi-round-trip request (`resultType: "input_required"`). On `2025-11-25` it is `elicitation/create`.
   - Confirmation comes from the user through the client UI, not from the model.
 - **Review UI.** A server-hosted page reached through a short-lived signed link (§9.4). The link is shown in `pending_review.review_url`.
+- **A move made by hand.** In the server's own web app, a signed-in person who moves records MAY confirm the move with the same click. The server then proposes and confirms it in one request, with the same checks and the same record of who confirmed as in the review. This counts as a confirmation only when all of these hold:
+  - Before the click, the page showed who would see the records in the new space, pending invitations to that space included, and which of the records are rules and what happens to them.
+  - The confirmation is bound to what was shown. If more people would see the records by then, or a record changed, the server MUST change nothing and ask again with the new facts.
+  - The request comes from the person's own session on the server's own site. It MUST NOT be possible over MCP or with a tool's credentials.
+  - Moving the records back ("undo") is a move like any other, under the same rules. The page SHOULD say that someone may already have read them.
 - **Owner-authored writes.** Writes from a connection the owner has marked "trusted for rules" at consent time, such as a local CLI.
 
-**What does not confirm.** No tool argument can confirm a memory, including a v0.1-style `confirmed_by_user: true`.
+**What does not confirm.** No tool argument can confirm a memory or a move, including a v0.1-style `confirmed_by_user: true` or a `confirm: true` on a call or on a `bulk` item. Such arguments are unknown parameters and are refused with `invalid_input`.
 
 ### 8.2 Rendering untrusted text
 
@@ -1225,6 +1231,7 @@ Conformance is defined by **fixtures**, not formulas.
 | F30 | Taking a shared record out | Moving a fact from `novapay/engineering` to `~` is proposed for an owner's agent and skipped for an editor who didn't write it; other members still see it |
 | F31 | Entity with shared rules | An agent may add aliases to an entity a shared rule is scoped to, but not remove its aliases or rename it; the rule still appears for the old alias |
 | F32 | Rules outlast a long status | With a status and a handoff of about 2,000 characters each, the default brief still has the space's and the project's rules |
+| F33 | No tool argument confirms a move | `confirm: true` on a `remember` call or on a bulk item is refused with `invalid_input`; nothing moves and nobody new sees the record |
 
 Fixtures that name a capability (F25, F26, and the companion fixtures K1–K10 and SK1–SK8) are required only for
 servers that advertise it (`"requires"` in the fixture file).
@@ -1293,6 +1300,10 @@ servers that advertise it (`"requires"` in the fixture file).
 ---
 
 ## 16. Changelog
+
+- **0.2-draft, moves made by hand (2026-12-22):** a person who moves records in the server's own web app confirms the
+  move with the same click, when the page named who would see them and nothing changed since (§4.7.4, §8.1). Over MCP
+  nothing changes: no tool argument confirms a move. Fixture F33.
 
 - **0.2-draft, who may change shared rules (2026-12-22):** a rule is in force in a shared space only once an owner of
   that space confirmed it, also when it was moved there (§4.7.4). Confirmed shared rules end, are replaced or move out

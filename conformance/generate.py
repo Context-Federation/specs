@@ -621,6 +621,20 @@ fixtures.append(F("F32", "Rules outlast a long status", ["6.1", "8.1"], [
      "ids": {"long_status": LONG_STATUS, "long_next": LONG_NEXT}},
    notes="Anyone who can edit the space can write a status of up to 2,000 characters."))
 
+fixtures.append(F("F33", "No tool argument confirms a move", ["8.1", "4.7.4", "5.4.4"], [
+    {"tool": "remember", "as": "sarah",
+     "args": {"bulk": [{"select": {"ids": ["$pref_prs"]}, "move_to": "novapay"}], "confirm": True},
+     "expect": [A("isError", equals=True), R("error.code", equals="invalid_input")]},
+    {"tool": "remember", "as": "sarah",
+     "args": {"bulk": [{"select": {"ids": ["$pref_prs"]}, "move_to": "novapay", "confirm": True}]},
+     "expect": [R("skipped[0].code", equals="invalid_input"), R("moved", length=0)]},
+    {"tool": "search", "as": "rob", "args": {"query": "small PRs test plan"},
+     "expect": [R("results[*].record.id", not_contains="$pref_prs")]},
+    {"tool": "search", "as": "sarah", "args": {"query": "small PRs test plan"},
+     "expect": [R("results[record.id=$pref_prs].space", equals="~")]},
+], connections={"sarah": SARAH_ALL, "rob": ROB},
+   notes="A person may confirm a move with the click that makes it, in the server's own web app; a tool never can."))
+
 # ---------------------------------------------------------------- knowledge library (K1–K13)
 kfix = []
 def K(id_, title, spec, steps, connections=None, seed_extra=None, notes=None):
