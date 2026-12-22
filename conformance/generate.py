@@ -804,6 +804,17 @@ K("K14", "Page numbers", ["4.1", "4.3", "8.1", "8.2"], [
 ], KC, K_SEED, notes="Page 2 has no text layer: it is skipped but keeps its number, so the Refunds section starts on page 3.")
 kfix[-1]["required"] = False
 
+K("K15", "Long heading", ["4.3"], [
+    {"ingest": {"source": "$src_eng", "items": [{"item_id": "long-heading.md", "title": "Long heading", "mime": "text/markdown",
+                "version": "v1", "text": "# " + "Quarterly ledger reconciliation notes, continued. " * 20 + "\n\nReconcile the ledger on the first Monday.\n"}],
+                "full_listing": False},
+     "by": "sarah", "expect": [A("counts.added", equals=1)]},
+    {"tool": "search_knowledge", "as": "sarah", "args": {"query": "reconcile first Monday"},
+     "expect": [R("results[0].chunk.heading_path[0]", matches={"pattern": "^Quarterly ledger[\\s\\S]{0,284}$", "flags": ""}),
+                R("results[0].chunk.text", matches={"pattern": "^# (Quarterly ledger reconciliation notes, continued\\. ){20}\\n\\nReconcile", "flags": ""})]},
+], KC, K_SEED, notes="One heading of 1,000 characters: every chunk under it would repeat it.")
+kfix[-1]["required"] = False
+
 # ---------------------------------------------------------------- skills (SK1–SK8)
 skfix = []
 def SKF(id_, title, spec, steps, connections=None, notes=None):

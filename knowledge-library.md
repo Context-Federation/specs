@@ -163,6 +163,10 @@ Credentials are never part of the spec's data model as plain text.
 - **The credential belongs to `owner_user`.** If that person is no longer an `owner` of the source's space (§7.5), or
   deletes their account, the server MUST stop using the credential and put the source in `paused` with
   `last_run.errors[0].code = "credential_owner_left"`. Another owner can reconnect it with their own credential.
+- **A credential goes only where its owner sent it.** Changing the host or the account a source reads (a Twenty
+  `base_url`, a GitHub `repo`) MUST come with a new credential, whoever makes the change: the saved one would
+  otherwise be sent to an address its owner never saw. Any other change that widens what the credential reads needs
+  its owner, or a new credential.
 - **No key, no credentials.** A server that has no encryption key configured MUST refuse sources that need a
   credential, rather than store the secret unencrypted.
 
@@ -186,6 +190,10 @@ same text.
 Invisible formatting characters (zero-width characters, bidirectional overrides, Unicode tag characters U+E0000 to
 U+E007F) MUST be removed from the normalised text and counted in
 `extensions["dev.contextfederation/invisible_removed"]`. They are a known way to hide instructions from people.
+
+A run of more than 30 combining marks MAY be broken up with U+034F, as in Unicode's Stream-Safe Text Format (UAX #15):
+composing a very long run takes too much time. Servers SHOULD convert originals apart from the process that answers
+requests, with limits on time and memory, since anyone who can add a document chooses what the converter reads.
 
 ### 4.2 Secrets redaction
 
@@ -225,6 +233,9 @@ A document's normalised text is split into **chunks**:
    }
    ```
 
+   Every chunk of a section repeats its headings, so one very long heading multiplies what is stored. Servers SHOULD
+   cut each entry of `heading_path` to its first 300 characters; the chunk's `text` keeps the whole heading.
+
 5. **Chunk hash.** `"sha256:"` followed by the first 16 hex characters of the SHA-256 of the chunk text with runs of
    whitespace collapsed to one space and leading and trailing whitespace removed. It identifies the passage across
    versions (§5.2).
@@ -245,6 +256,7 @@ Servers advertise their limits (§8.6). Defaults:
 | `max_original_bytes` | 25 MB per file | The item is skipped with code `limit_exceeded` in the run report. |
 | `max_document_chars` | 1,000,000 code points of normalised text | The text is cut at the last chunk boundary that fits, and `truncated: true`. |
 | `max_chunk_tokens` | 800 | §4.3, item 3. |
+| Chunks per document | 10,000 (not advertised) | A server MAY limit them. The text is cut after the last chunk that fits, and `truncated: true`. |
 | `max_documents_per_source` | 10,000 | Further new items are skipped with `limit_exceeded`; existing documents keep syncing. |
 | Storage quota | Set by the deployment (§12) | New and changed items are skipped with `limit_exceeded`; nothing is deleted to make room. |
 
@@ -788,7 +800,7 @@ recreated by reconnecting the source.
 
 ## 13. Conformance
 
-Fixtures K1 to K14 in [`conformance/fixtures/knowledge`](./conformance/fixtures/knowledge) apply to servers that
+Fixtures K1 to K15 in [`conformance/fixtures/knowledge`](./conformance/fixtures/knowledge) apply to servers that
 advertise the `knowledge` capability. They use the `ingest` step and the `documents` and `sources` seed extras
 described in [`conformance/README.md`](./conformance/README.md).
 
@@ -808,6 +820,7 @@ described in [`conformance/README.md`](./conformance/README.md).
 | K12 | Proposal of a known fact | A proposal whose text matches a confirmed memory merges into it, adds the citation and keeps it confirmed |
 | K13 | Rejected stays rejected | After a person rejects a proposal, the same proposal from the same document is skipped with `conflict` and `previously_rejected` |
 | K14 | Page numbers | A chunk of a paged original carries the page it starts on, counting pages without text; search and `get_document` return it *(optional: SHOULD in §4.3.7)* |
+| K15 | Long heading | A heading longer than 300 characters is cut in `heading_path`, not in the text *(optional: SHOULD in §4.3)* |
 
 Described in prose (not expressible as fixtures yet):
 
@@ -817,6 +830,8 @@ Described in prose (not expressible as fixtures yet):
   `credential_owner_left` (§3.4).
 - **KP4** No credential value appears in any MCP result, web API response, export or log line (§3.4).
 - **KP5** A Slack source never reads a direct message, even when the token could (§6.5).
+- **KP6** A saved credential is never sent to a host, or used for an account or repository, other than the one it was
+  given for (§3.4).
 
 ## 14. Open questions
 
@@ -831,6 +846,9 @@ Described in prose (not expressible as fixtures yet):
 
 ## 15. Changelog
 
+- **0.1-draft, hostile input (2026-12-22):** a new host, account or repository needs a new credential (§3.4, KP6);
+  long headings are cut in `heading_path` and servers MAY limit chunks per document (§4.3, §4.4, fixture K15); long
+  runs of combining marks MAY be broken up (§4.1).
 - **0.1-draft, draft now and freshness (2026-12-17):** a server that drafts MAY draft on a person's request, from a
   source or one document, under the same rules and caps (§9.1). "Source changed" shows the closest passage now with
   a link to it, and "still true" re-points the citation; nothing changes without a person (§9.5).
