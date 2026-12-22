@@ -655,6 +655,17 @@ fixtures.append(F("F35", "A space by its name", ["6.1", "4.7.6"], [
 ], connections={"sarah": SARAH_ALL},
    notes="People say a space's name, not its path. leadership is a restricted space sarah is not in."))
 
+fixtures.append(F("F36", "You stay in Personal", ["4.7.4", "5.4.5"], [
+    {"tool": "remember", "as": "sarah", "args": {"moves": [{"ref": "me", "space": "novapay"}]},
+     "expect": [R("skipped[0].code", equals="conflict"), R("moved", length=0)]},
+    {"tool": "remember", "as": "sarah", "args": {"bulk": [{"select": {"ids": ["$me_sarah"]}, "move_to": "novapay"}]},
+     "expect": [R("bulk[0].moved.done", equals=0), R("bulk[0].moved.proposed", equals=0)]},
+    {"tool": "forget", "as": "sarah", "args": {"ref": "me", "mode": "delete", "cascade": True},
+     "expect": [A("isError", equals=True), R("error.code", equals="conflict")]},
+    {"tool": "get_entity", "as": "sarah", "args": {"ref": "me"}, "expect": [R("entity.space", equals="~")]},
+], connections={"sarah": SARAH_ALL},
+   notes="In a shared space, others could rename or delete who the person is to their own tools."))
+
 # ---------------------------------------------------------------- knowledge library (K1–K13)
 kfix = []
 def K(id_, title, spec, steps, connections=None, seed_extra=None, notes=None):

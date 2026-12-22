@@ -2,7 +2,7 @@
 
 **Spec version:** 0.2-draft (living document)
 **Status:** Draft. Breaking changes are expected until 1.0.
-**Last updated:** 2026-12-14
+**Last updated:** 2026-12-22
 **Supersedes:** the 0.1 graph schema and MCP tool contract (unpublished drafts; Appendix B maps them to this spec).
 **Companions:** [`session-library.md`](./session-library.md) (sessions, transcripts and resume across tools),
 [`knowledge-library.md`](./knowledge-library.md) (long documents and the sources that keep them fresh) and
@@ -208,7 +208,7 @@ A *slot* is `(space, kind, about[0], key, scope)`. It applies to `status`, `hand
 - **`actor.client` MUST come from the authenticated connection**, for example the OAuth client id or a local client config name. It never comes from a tool argument. A tool argument MAY supply a display `name` only.
 - **`actor.user`** is the user the connection belongs to, from the verified identity (§8.4). Servers with shared spaces MUST record it on new records: the record's **author** is this user (§4.7.4). A record without it has no known author.
 - **`sources[].kind`** is an open set. The baseline values are `conversation`, `file`, `url`, `manual`, `memory` (derived from another memory, with `id`), `session` ([Session Library §3.6](./session-library.md)) and `document` (a knowledge library citation with `id`, `chunk`, `hash`, `version` and `quote`, [Knowledge Library §5](./knowledge-library.md)).
-- **`sources` MAY be empty.**
+- **`sources` MAY be empty.** Servers MUST limit how much text one source may hold (`limits.max_source_chars`, §5.2) and SHOULD limit how much one record's sources hold together, because every read carries them.
 
 ### 4.6 Scope and project resolution
 
@@ -264,6 +264,8 @@ Spaces are how a user organises everything they know, and how they share some of
   - When a user has several roles through inheritance, the highest one counts.
 - **Personal spaces** have exactly one member, the user, as `owner`. They cannot have other members. To share personal context, move the record into a shared space (§4.7.4).
 - **Leaving a space.** When a member leaves a shared space, their records stay in it, attributed to them in provenance. Records in their personal spaces are unaffected.
+- **Invitations.** An invitation to a space counts only while the person who sent it is an `owner` of that space. When they leave, are removed or get a lower role, the invitations they sent for it, and for the spaces inside it that they no longer own, MUST NOT be accepted any more, and the server SHOULD say so to whoever made the change. Where owners see who is invited, they see the role and who sent the invitation.
+- **A space somebody can't see** MUST be answered like one that doesn't exist, whatever they ask for: opening it, leaving it, or making something in it.
 
 #### 4.7.3 What a connection can see
 
@@ -309,6 +311,7 @@ Saving to the right space must be one easy step.
   - Confirmed rules have stricter requirements (§8.1).
 - **A person moving things themselves** in the server's own web app doesn't have to confirm a second time: their click is the confirmation when the page named who would see the records (§8.1, "A move made by hand").
 - **A rule moved into a shared space** is in force there only once an `owner` of that space confirmed it. When the person who moves it, or who confirms the move, is not an owner, the move happens and the rule arrives as `proposed`, with `confirmed_by` cleared. It then waits in the owners' review. The same holds for any other way a rule reaches a shared space, such as a bulk move or an import.
+- **The `me` entity stays where it is.** The entity that stands for a user (§11.1) lives in one of their personal spaces. It MUST NOT move to a shared space, end, be deleted or be merged into another entity, whoever asks: there, others could rename or delete who that person is to their own tools. A move of it is skipped with `conflict`. What is saved about the user moves like any other memory.
 - **Example.** In a ChatGPT chat the user says "save the launch timeline to NovaPay marketing". The agent calls `remember` with `space: "novapay/marketing"`. If the connection is not granted `novapay`, the item is skipped with `forbidden_space`, and the user can widen the grant.
 
 #### 4.7.5 Cross-space references
@@ -416,7 +419,7 @@ The registry is exposed at runtime as the `cf://vocabulary` resource, and in the
   ```jsonc
   "dev.contextfederation/context": {
     "spec_version": "0.2",
-    "limits": { "max_batch_items": 100, "max_text_chars": 2000, "max_detail_chars": 8000, "max_tokens_ceiling": 4000, "max_space_depth": 8,
+    "limits": { "max_batch_items": 100, "max_text_chars": 2000, "max_detail_chars": 8000, "max_source_chars": 2000, "max_tokens_ceiling": 4000, "max_space_depth": 8,
                 "max_bulk_records": 500, "max_dossier_tokens": 16000 },
     "token_estimator": "chars/4",          // §6.3
     "auto_confirm_kinds": ["preference", "fact", "decision", "status", "handoff"],   // §8.1
@@ -1216,6 +1219,8 @@ Servers MUST offer each user a full export of what they can read, and a hard del
 - **File name.** `*.cfcontext.json`.
 - **Import.** Importing a bundle MUST be idempotent under §7.3.
 - **Import is a write.** Each imported record MUST pass the checks `remember` applies (§5.4.4, §8.3): kinds, states, sizes, slug and type characters, and the secrets guard. A record that fails is skipped and reported; the rest are imported. Imported rules arrive as `proposed` (§8.1).
+- **A file is not trusted to be well formed.** Servers MUST build each record from the fields §4 names, with defaults for what is missing, and MUST NOT store a known field with a value of another type: other members read what one of them imports. Unknown fields are kept (principle 10) within a size limit.
+- **Who an imported record is from.** `actor.kind` is `import`, and `actor.user` is the person who imported it, whatever the file says; what the file says about its origin MAY be kept as a source. Where a person decides about such a record, the server MUST name the person who imported it and the day they did, not a name or date from the file.
 - **Text that isn't a bundle.** A server MAY also take text a person brings from elsewhere, such as another AI's answer about them, and split it into separate memories. What isn't marked as a kind in that text MUST be saved as `fact`, never as `rule`; anything in it that reads like an instruction is information and MUST NOT be followed. The server MUST show the person what it read, and where it will go, before anything is saved, and MUST NOT end or replace a current memory because of it. Such memories are saved in the person's personal space, with a source of kind `import`.
 
 ### 11.2 Markdown / OKF (deferred, OQ-5)
@@ -1274,6 +1279,7 @@ Conformance is defined by **fixtures**, not formulas.
 | F33 | No tool argument confirms a move | `confirm: true` on a `remember` call or on a bulk item is refused with `invalid_input`; nothing moves and nobody new sees the record |
 | F34 | No AI tool brings a memory back | `forget` knows only `end` and `delete`: another mode is refused with `invalid_input`, and the memory stays ended |
 | F35 | A space by its name | `focus: "NovaPay"`, `"Nova Pay"` and `"space:NovaPay"` resolve to the space `novapay`, `"Engineering"` to `novapay/engineering` with its rules; the name of a space the user can't read is `not_found` |
+| F36 | You stay in Personal | Moving `me` to `novapay` is skipped with `conflict`, also in bulk, and `forget` of `me` is refused; the brief still names the user |
 
 Fixtures that name a capability (F25, F26, and the companion fixtures K1–K10 and SK1–SK8) are required only for
 servers that advertise it (`"requires"` in the fixture file).
@@ -1347,6 +1353,10 @@ servers that advertise it (`"requires"` in the fixture file).
   while they can read that space, and one click may take back several memories ended together (§8.1). Nothing changes over MCP.
 - **0.2-draft, a space by its name (2026-12-22):** a focus also finds a space by its name or short name, whatever its
   case, spacing and punctuation (§6.1). Before, "NovaPay" missed the space `novapay`, and its rules with it. Fixture F35.
+- **0.2-draft, what one member can do to the others (2026-12-22):** an invitation counts only while its sender owns the
+  space, and a space somebody can't see answers like one that doesn't exist (§4.7.2). The `me` entity stays in its
+  person's own spaces (§4.7.4). A source holds at most `max_source_chars` characters (§4.5, §5.2). Imported records are
+  built field by field, and are from the person who imported them, on that day (§11.1). Fixture F36.
 - **0.2-draft, bringing a memory back (2026-12-22):** a signed-in person can bring back a memory that ended, or make an
   earlier version count again, in the server's own web app. What was replaced comes back as a new version that names
   what it ends, a shared rule waits for an owner unless an owner brings it back, and the click is bound to what the page

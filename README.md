@@ -18,7 +18,7 @@ Anyone can implement it. [ctxfed](https://github.com/Context-Federation/ctxfed) 
 | [Session Library](./session-library.md) | 0.1-draft | Your AI conversations across tools and machines: index, transcript format, collection, resume and handoff |
 | [Knowledge Library](./knowledge-library.md) | 0.1-draft | Long documents per space, from read-only sources that sync (GitHub, Linear, Twenty, Slack, Google Drive, uploads): chunks, citations, `search_knowledge`, proposals a person confirms |
 | [Shared Skills](./skills.md) | 0.1-draft | Agent Skills (`SKILL.md` folders) kept in spaces, confirmed by an owner, served over MCP and synced into each tool's skill folders |
-| [Conformance fixtures](./conformance) | 0.2 | F1 to F35, K1 to K13 and SK1 to SK8 as JSON, with a shared seed and a documented assertion format |
+| [Conformance fixtures](./conformance) | 0.2 | F1 to F36, K1 to K13 and SK1 to SK8 as JSON, with a shared seed and a documented assertion format |
 
 Deferred ideas: [finer-grained roles](./deferred/roles.md).
 
