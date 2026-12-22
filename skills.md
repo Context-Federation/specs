@@ -365,6 +365,10 @@ Sync never overwrites or deletes a skill that a person made or edited locally.
   `base_version` from the manifest), and `--discard-local`, which overwrites it after the person agrees.
 - **Writes are atomic:** write the new version into a temporary folder beside the target, then rename it into place.
   A sync client MUST NOT follow a symlink at the target path; a symlink there is treated as the person's own folder.
+- **The server's names are checked again on the computer.** Before it writes anything, a sync client MUST apply the
+  name and path rules of §3.1 and §3.2 to the index, and skip a skill that breaks one: a compromised server could
+  otherwise write anywhere the person can. It MUST NOT send its device key over plain `http`, except to a loopback
+  address.
 
 ### 7.4 Names across spaces
 
@@ -460,6 +464,7 @@ Sync cases, described in prose (they run on a file system, not over MCP):
   ended or the device key loses access.
 - **SY5** No synced file has the executable bit unless the person turned it on; no file is executed.
 - **SY6** A symlink at a target path is never followed or replaced.
+- **SY7** A skill whose name or file paths break §3.1 or §3.2 is skipped, and nothing is written for it.
 
 ## 11. Open questions
 
