@@ -271,7 +271,13 @@ Spaces are how a user organises everything they know, and how they share some of
 
 - Each connection has **granted spaces**: a set of space subtrees. Granting a space grants its sub-spaces, except restricted ones, which must be granted explicitly.
 - Each connection has a **default write space**.
-- The user sets both at consent time (§9.2) and can change them later.
+- The user sets both at consent time (§9.2) and can change them later, where the server has an app of its own:
+  - Only the signed-in owner of the connection may change them, in the server's own app. The change MUST NOT be possible through the connection itself: there is no tool for it, and the connection's token is refused.
+  - A change applies at once, to tokens already issued.
+  - Only spaces the user is a member of now can be granted, and the default write space must be a writable space inside the grant, or `"ask"`.
+  - A restricted space MUST be picked by itself. The app shows it apart from the others, never pre-selected, and says so when picking its parent does not include it.
+  - The app SHOULD say that a shared space holds information and rules other members wrote, and name who can see what is saved when the default write space is shared.
+  - The app SHOULD show when each connection last read context and last saved, so that the user can tell that a tool really uses it. A connection that has not read yet is not broken: say that it has not read yet.
 - Example: the user's work-laptop Claude is granted `~/work` and `~/hobbies`. Their personal claude.ai is granted `~` and `novapay`.
 
 **Access**
@@ -1101,6 +1107,10 @@ Follow the MCP authorization spec. Specifically:
   - Known hosted callbacks include `https://claude.ai/api/mcp/auth_callback`.
 - **Issuer validation.** Validate `iss` (RFC 9207) and the token audience (`aud` = this resource).
 - **Consent.** Show a consent screen on every new authorization. It names the client and lets the user pick the connection's **granted spaces** and **default write space**, or `"ask"` (§4.7.3).
+  - A user who already has a session with the server need not sign in again. The screen then says who is signed in and offers another account.
+  - An existing session MUST NOT stand in for consent: every authorization needs the user's own click on the screen, sent from the server's own page, in the browser that started the authorization, by the user it belongs to. The screen MUST NOT be shown inside a frame, and SHOULD ignore a click made in the instant it appears.
+  - Say where access goes. When the client registered itself (DCR), say that its name could not be checked.
+  - Restricted spaces are listed apart and never pre-selected. After an error, keep what the user had chosen.
 - **Upstream identity providers.** When the server fronts an upstream provider without DCR or CIMD support, such as Google, it acts as an OAuth proxy:
   - re-verify the upstream identity on token refresh;
   - store upstream tokens encrypted;
@@ -1293,6 +1303,11 @@ servers that advertise it (`"requires"` in the fixture file).
 ---
 
 ## 16. Changelog
+
+- **0.2-draft, changing what a connection can use (2026-12-22):** the signed-in owner can change a connection's granted
+  spaces and default write space in the server's own app, at once and for tokens already issued, never through the
+  connection itself; restricted spaces are picked one by one (§4.7.3). A server may skip a second sign-in when the user
+  already has a session, and still needs their click for every authorization (§9.2).
 
 - **0.2-draft, who may change shared rules (2026-12-22):** a rule is in force in a shared space only once an owner of
   that space confirmed it, also when it was moved there (§4.7.4). Confirmed shared rules end, are replaced or move out
