@@ -981,6 +981,7 @@ Re-running the same import MUST NOT create duplicates.
 
 - **Entities** are updated in place through `entities[].ref`. `aliases` replace the existing list; `attributes` merge, and `null` removes a key.
 - **Memories are never edited in place through MCP.** A change is a new memory with `supersedes: <old id>`, or a slot replacement. The old memory is ended. This keeps history and lets readers explain "this changed on …".
+- **A new version may keep the old one's references.** When `supersedes` names a memory the connection can read, in the same space, ids already in that memory's `about` and `scope` are valid in the new one, even when the entity itself isn't readable through this connection (a shared memory about its author, for example). The server MUST NOT return that entity's label (§4.7.5).
 
 ### 7.5 Ending vs deleting
 
