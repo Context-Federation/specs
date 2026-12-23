@@ -430,11 +430,12 @@ compress rollouts older than 7 days (`.jsonl.zst`); Cursor reports data loss on 
 
 ## 10. Export
 
-`.cfsessions` ZIP:
+The export of MCP Spec §11.2 has this layout in `sessions/`; on its own it is a `.cfsessions` ZIP:
 
 ```
 index.jsonl                    # one §3.1 entry per line
-transcripts/<ses_id>.json      # §4.1
+transcripts/[<name>-]<ses_id>.json   # §4.1, every branch
+transcripts/[<name>-]<ses_id>.md     # optional: the visible conversation, for reading
 native/<ses_id>.<ext>.zst      # only when included and requested
 ```
 

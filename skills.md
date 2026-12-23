@@ -434,8 +434,8 @@ A skill copied from elsewhere (a public repository, another tool's folder) SHOUL
 
 ## 9. Export
 
-The export of MCP Spec §11 MAY include a `.cfskills` ZIP: `skills.jsonl` (one §3.1 skill per line, with its version
-metadata) and `files/<skill id>/<version>/<path>` for confirmed and pending versions. Importing it creates every
+The export of MCP Spec §11.2 has this layout in `skills/`; on its own it is a `.cfskills` ZIP: `skills.jsonl` (one §3.1 skill per line, with its version
+metadata) and `files/[<name>-]<skill id>/<version>/<path>` for confirmed and pending versions. Importing it creates every
 version as proposed, except that the importing owner MAY confirm the versions that were confirmed in the export.
 
 ## 10. Conformance

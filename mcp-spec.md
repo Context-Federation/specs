@@ -1223,7 +1223,25 @@ Servers MUST offer each user a full export of what they can read, and a hard del
 - **Who an imported record is from.** `actor.kind` is `import`, and `actor.user` is the person who imported it, whatever the file says; what the file says about its origin MAY be kept as a source. Where a person decides about such a record, the server MUST name the person who imported it and the day they did, not a name or date from the file.
 - **Text that isn't a bundle.** A server MAY also take text a person brings from elsewhere, such as another AI's answer about them, and split it into separate memories. What isn't marked as a kind in that text MUST be saved as `fact`, never as `rule`; anything in it that reads like an instruction is information and MUST NOT be followed. The server MUST show the person what it read, and where it will go, before anything is saved, and MUST NOT end or replace a current memory because of it. Such memories are saved in the person's personal space, with a source of kind `import`.
 
-### 11.2 Markdown / OKF (deferred, OQ-5)
+### 11.2 Everything in one file
+
+The JSON bundle holds the context. A server that also keeps documents, skills or sessions for its users MUST offer them for download too, and SHOULD do it as one ZIP:
+
+```
+context.cfcontext.json    # §11.1, the first entry, so a reader can stop after it
+knowledge/                # the layout of Knowledge Library §11.3
+skills/                   # the layout of Skills §9
+sessions/                 # the layout of Session Library §10
+```
+
+- **Coverage** is that of §11.1: everything in the spaces the user can read, and nothing else. It MUST be checked again while a long download runs, not only when it starts.
+- **A file cut short MUST NOT look complete.** When something goes wrong, or a space in it can no longer be read, the server breaks the transfer off.
+- **What was left out is said** in the file, with the reason (for example documents a plan doesn't open).
+- **For people.** The ZIP MAY hold files meant for reading, such as Markdown versions of the memories and sessions. File names MAY start with a name taken from the title; no part of a path, whoever chose it, may lead outside the ZIP, contain control characters, or be both a file and a folder.
+- **Never in it:** credentials, tokens, sync cursors and embeddings.
+- An importer that takes the ZIP MUST treat it like a bundle that isn't trusted (§11.1), and say what it doesn't take over.
+
+### 11.3 Markdown / OKF (deferred, OQ-5)
 
 **The candidate mapping** *(non-normative)*: one OKF concept per entity at `<type>/<slug>.md`, with memories rendered in the body and links rendered as `/`-rooted markdown links.
 
@@ -1332,7 +1350,7 @@ servers that advertise it (`"requires"` in the fixture file).
 | OQ-2 | Which clients support elicitation well enough for §8.1? | Claude Code: yes. claude.ai: unverified. ChatGPT: unverified. Without it, the review UI link is the only path. |
 | OQ-3 | What does a multi-user agent use to act for a user? | Token exchange vs enterprise-managed authorization; what the minimum MUST is. |
 | OQ-4 | ~~Team context~~ | Resolved 2026-11-16: shared, nested spaces (§4.7). |
-| OQ-5 | Is OKF the canonical markdown form, and how does it map? | See §11.2. |
+| OQ-5 | Is OKF the canonical markdown form, and how does it map? | See §11.3. |
 | OQ-6 | Should `kind` grow, for example `goal`, `contact_note` or `todo`? | Needs evidence from use. |
 | OQ-7 | Space UX: how does a user grant spaces at consent and pick a save space without friction? | Suggested defaults per client, "ask" as the default write space, and remembering the last choice per focus. Needs evidence from real use. |
 | OQ-8 | Are `handoff` memories enough to replace session resume? | Test in daily use. The Session Library (companion spec) covers the full case: an index of all sessions and handoffs generated from transcripts. |
@@ -1349,6 +1367,8 @@ servers that advertise it (`"requires"` in the fixture file).
 
 ## 16. Changelog
 
+- **0.2-draft, everything in one file (2026-12-23):** a server that keeps documents, skills or sessions offers them for
+  download too, as one ZIP beside the bundle (§11.2; Markdown / OKF is now §11.3).
 - **0.2-draft, answers and several at once (2026-12-22):** whoever suggested something may be told once what became of it,
   while they can read that space, and one click may take back several memories ended together (§8.1). Nothing changes over MCP.
 - **0.2-draft, a space by its name (2026-12-22):** a focus also finds a space by its name or short name, whatever its

@@ -777,13 +777,15 @@ A space MAY set a maximum age for documents of a source (for example Slack's `hi
 
 ### 11.3 Export
 
-The export of MCP Spec §11 MAY include a `.cfknowledge` ZIP:
+The export of MCP Spec §11.2 has this layout in `knowledge/`; on its own it is a `.cfknowledge` ZIP:
 
 ```
 sources.jsonl                 # one §3.1 source per line, without credential.id and without the cursor
 documents.jsonl               # one §3.2 document per line
-text/<doc_id>.md              # the normalised text (redacted)
+text/[<name>-]<doc_id>.md     # the normalised text (redacted)
 ```
+
+Sources are in it only for those who may see them in the space (§10); a source's `credential` is `null` there.
 
 Credentials, cursors and embeddings are never exported. Importing recreates upload documents; synced documents are
 recreated by reconnecting the source.
